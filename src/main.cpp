@@ -28,7 +28,7 @@ int main() {
     }).value();
 
     auto depth_texture = GPUTextureEx::Create(device.get(), {
-        .format = SDL_GPU_TEXTUREFORMAT_D16_UNORM,
+        .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
         .usage  = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
         .width  = WND_W,
         .height = WND_H,
