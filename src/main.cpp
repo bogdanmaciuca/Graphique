@@ -5,8 +5,6 @@
 #include "model_loader.hpp"
 #include "util.hpp"
 
-#include <glm/gtc/type_ptr.hpp>
-
 constexpr int WND_W = 1200;
 constexpr int WND_H = 800;
 
@@ -26,6 +24,8 @@ int main() {
         .width  = WND_W,
         .height = WND_H,
     }).value();
+    ControlPanelAndScene control_panel_and_scene(scene_texture);
+    ImGuizmo::GetStyle().HatchedAxisLineThickness = 0.0f;
 
     auto depth_texture = GPUTextureEx::Create({
         .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
@@ -59,7 +59,6 @@ int main() {
         },
     }).value();
 
-    bool scene_is_focused = true;
     MainLoop({
         .on_event = [&](const SDL_Event& event) -> bool {
             if (event.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -83,9 +82,9 @@ int main() {
             mat4 proj = glm::perspective(glm::radians(45.0f), aspect, 0.001f, 100.0f);
             mat4 view = camera.GetViewMatrix();
 
-            const bool gizmo_active = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+            const bool gizmo_active = ImGuizmo::IsUsing();
 
-            if (scene_is_focused && !gizmo_active) {
+            if (control_panel_and_scene.SceneIsFocused() && !gizmo_active) {
                 // Mouse
                 vec2 delta = GetMouseDelta();
                 if (LeftMouseButtonDown()) {
@@ -99,19 +98,28 @@ int main() {
                 else if (keys[SDL_SCANCODE_D]) camera.ProcessKeyboard(CameraMovement::Right, dt);
             }
 
-            imgui.ControlPanelAndScene(scene_texture, [&]() {
-                ImGui::Text("Hello boi");
-            }, &scene_is_focused, [&](const ImVec2& image_pos, const ImVec2& image_size) {
-                ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
-                ImGuizmo::SetRect(image_pos.x, image_pos.y, image_size.x, image_size.y);
-                ImGuizmo::Manipulate(
-                    glm::value_ptr(view),
-                    glm::value_ptr(proj),
-                    ImGuizmo::SCALE | ImGuizmo::TRANSLATE,
-                    ImGuizmo::WORLD,
-                    glm::value_ptr(model_transform)
-                );
-            });
+            imgui.NewFrame();
+
+            control_panel_and_scene.BeginControlPanel();
+            ImGui::Text("Hello boi");
+            control_panel_and_scene.EndControlPanel();
+
+            control_panel_and_scene.BeginScene();
+            const auto image_pos = control_panel_and_scene.GetScenePos();
+            const auto image_size = control_panel_and_scene.GetSceneSize();
+            ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
+            ImGuizmo::SetRect(image_pos.x, image_pos.y, image_size.x, image_size.y);
+            ImGuizmo::Manipulate(
+                glm::value_ptr(view),
+                glm::value_ptr(proj),
+                ImGuizmo::TRANSLATE,
+                ImGuizmo::WORLD,
+                glm::value_ptr(model_transform)
+            );
+            control_panel_and_scene.EndScene();
+
+            imgui.EndFrame();
+
             depth_texture.Resize(scene_texture.GetWidth(), scene_texture.GetHeight());
 
             // Push uniforms
