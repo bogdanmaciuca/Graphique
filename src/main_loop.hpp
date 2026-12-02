@@ -18,5 +18,5 @@ struct MainLoopCallbacks {
     VariableUpdateFunc variable_update;
 };
 
-void MainLoop(SDL_Window* window, SDL_GPUDevice* device, const MainLoopCallbacks& callbacks);
+void MainLoop(const MainLoopCallbacks& callbacks);
 

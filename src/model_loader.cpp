@@ -2,10 +2,8 @@
 
 #include "log.hpp"
 
-ModelLoader::ModelLoader(SDL_GPUDevice* device) :
-    m_device(device)
-{
-    m_transfer_buffer = GPUTransferBufferEx::Create(device, {
+ModelLoader::ModelLoader() {
+    m_transfer_buffer = GPUTransferBufferEx::Create({
         .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
         .size = DEFAULT_TRANSFER_BUFFER_SIZE
     }).value();
@@ -53,7 +51,7 @@ std::optional<Model> ModelLoader::Load(SDL_GPUCommandBuffer* command_buffer, con
     }
 
     Model model;
-    auto vertex_buffer_opt = CreateGPUBuffer(m_device, {
+    auto vertex_buffer_opt = CreateGPUBuffer({
         .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
         .size  = (u32)vertices.size() * (u32)sizeof(Vertex)
     });
@@ -63,7 +61,7 @@ std::optional<Model> ModelLoader::Load(SDL_GPUCommandBuffer* command_buffer, con
     }
     model.vertex_buffer = std::move(vertex_buffer_opt.value());
 
-    auto index_buffer_opt = CreateGPUBuffer(m_device, {
+    auto index_buffer_opt = CreateGPUBuffer({
         .usage = SDL_GPU_BUFFERUSAGE_INDEX,
         .size  = (u32)indices.size() * (u32)sizeof(u32)
     });

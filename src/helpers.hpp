@@ -1,46 +1,50 @@
 #pragma once
 
-//
-// Basic resources; thin SDL_* wrappers
-//
-struct ResourceDeleter {
-    SDL_GPUDevice* device = nullptr;
+extern SDL_GPUDevice* g_device;
+extern SDL_Window*    g_window;
 
+struct ResourceDeleter {
+    void operator()(SDL_GPUBuffer* ptr) const {
+        SDL_ReleaseGPUBuffer(g_device, ptr);
+    }
+    void operator()(SDL_GPUComputePipeline* ptr) const {
+        SDL_ReleaseGPUComputePipeline(g_device, ptr);
+    }
+    void operator()(SDL_GPUFence* ptr) const {
+        SDL_ReleaseGPUFence(g_device, ptr);
+    }
+    void operator()(SDL_GPUGraphicsPipeline* ptr) const {
+        SDL_ReleaseGPUGraphicsPipeline(g_device, ptr);
+    }
+    void operator()(SDL_GPUShader* ptr) const {
+        SDL_ReleaseGPUShader(g_device, ptr);
+    }
+    void operator()(SDL_GPUTexture* ptr) const {
+        SDL_ReleaseGPUTexture(g_device, ptr);
+    }
+    void operator()(SDL_GPUSampler* ptr) const {
+        SDL_ReleaseGPUSampler(g_device, ptr);
+    }
+    void operator()(SDL_GPUTransferBuffer* ptr) const {
+        SDL_ReleaseGPUTransferBuffer(g_device, ptr);
+    }
     void operator()(SDL_Window* ptr) const {
         SDL_DestroyWindow(ptr);
     }
-    void operator()(SDL_GPUDevice* ptr) const {
-        SDL_WaitForGPUIdle(ptr);
-        SDL_DestroyGPUDevice(ptr);
-    }
-    void operator()(SDL_GPUBuffer* ptr) const {
-        SDL_ReleaseGPUBuffer(device, ptr);
-    }
-    void operator()(SDL_GPUComputePipeline* ptr) const {
-        SDL_ReleaseGPUComputePipeline(device, ptr);
-    }
-    void operator()(SDL_GPUFence* ptr) const {
-        SDL_ReleaseGPUFence(device, ptr);
-    }
-    void operator()(SDL_GPUGraphicsPipeline* ptr) const {
-        SDL_ReleaseGPUGraphicsPipeline(device, ptr);
-    }
-    void operator()(SDL_GPUShader* ptr) const {
-        SDL_ReleaseGPUShader(device, ptr);
-    }
-    void operator()(SDL_GPUTexture* ptr) const {
-        SDL_ReleaseGPUTexture(device, ptr);
-    }
-    void operator()(SDL_GPUTransferBuffer* ptr) const {
-        SDL_ReleaseGPUTransferBuffer(device, ptr);
-    }
-    void operator()(SDL_GPUSampler* ptr) const {
-        SDL_ReleaseGPUSampler(device, ptr);
-    }
 };
 
-using Window              = std::unique_ptr<SDL_Window, ResourceDeleter>;
-using GPUDevice           = std::unique_ptr<SDL_GPUDevice, ResourceDeleter>;
+struct GPUContext {
+    GPUContext(const std::string& title, int width, int height);
+    ~GPUContext();
+    GPUContext(const GPUContext&) = delete;
+    GPUContext& operator=(const GPUContext&) = delete;
+    GPUContext(GPUContext&&) = delete;
+    GPUContext& operator=(GPUContext&&) = delete;
+};
+
+//
+// Basic resources; thin SDL_* wrappers
+//
 using GPUBuffer           = std::unique_ptr<SDL_GPUBuffer, ResourceDeleter>;
 using GPUComputePipeline  = std::unique_ptr<SDL_GPUComputePipeline, ResourceDeleter>;
 using GPUFence            = std::unique_ptr<SDL_GPUFence, ResourceDeleter>;
@@ -49,6 +53,7 @@ using GPUShader           = std::unique_ptr<SDL_GPUShader, ResourceDeleter>;
 using GPUTexture          = std::unique_ptr<SDL_GPUTexture, ResourceDeleter>;
 using GPUTransferBuffer   = std::unique_ptr<SDL_GPUTransferBuffer, ResourceDeleter>;
 using GPUSampler          = std::unique_ptr<SDL_GPUSampler, ResourceDeleter>;
+using Window              = std::unique_ptr<SDL_Window, ResourceDeleter>;
 
 //
 // Shader utilities; mainly used internally
@@ -75,25 +80,30 @@ std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code);
 //
 // Create* functions for the basic resources we wrapped
 //
-std::optional<GPUBuffer> CreateGPUBuffer(SDL_GPUDevice* device, const SDL_GPUBufferCreateInfo& create_info);
-std::optional<GPUComputePipeline> CreateGPUComputePipeline(SDL_GPUDevice* device, const SDL_GPUComputePipelineCreateInfo& create_info);
-std::optional<GPUComputePipeline> CreateGPUComputePipeline(SDL_GPUDevice* device, const std::string& path, ShaderDefineVector defines = {}, ReflectionData* reflection = nullptr);
-std::optional<GPUDevice> CreateGPUDevice();
-std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(SDL_GPUDevice* device, const SDL_GPUGraphicsPipelineCreateInfo& create_info);
-std::optional<GPUSampler> CreateGPUSampler(SDL_GPUDevice* device, const SDL_GPUSamplerCreateInfo& create_info);
-std::optional<GPUShader> CreateGPUShader(SDL_GPUDevice* device, const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines = {});
-std::optional<GPUShader> CreateGPUShader(SDL_GPUDevice* device, const std::string& path, const ShaderDefineVector& defines = {}, ReflectionData* reflection = nullptr);
-std::optional<GPUShader> CreateGPUShaderFragment(SDL_GPUDevice* device, const std::string& path, ReflectionData* reflection = nullptr);
-std::optional<GPUShader> CreateGPUShaderVertex(SDL_GPUDevice* device, const std::string& path, ReflectionData* reflection = nullptr);
-std::optional<GPUTexture> CreateGPUTexture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo& create_info);
-std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(SDL_GPUDevice* device, const SDL_GPUTransferBufferCreateInfo& create_info);
+std::optional<GPUBuffer> CreateGPUBuffer(const SDL_GPUBufferCreateInfo& create_info);
+std::optional<GPUComputePipeline> CreateGPUComputePipeline(const SDL_GPUComputePipelineCreateInfo& create_info);
+std::optional<GPUComputePipeline> CreateGPUComputePipeline(const std::string& path, ShaderDefineVector defines = {}, ReflectionData* reflection = nullptr);
+std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(const SDL_GPUGraphicsPipelineCreateInfo& create_info);
+std::optional<GPUSampler> CreateGPUSampler(const SDL_GPUSamplerCreateInfo& create_info);
+std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines = {});
+std::optional<GPUShader> CreateGPUShader(const std::string& path, const ShaderDefineVector& defines = {}, ReflectionData* reflection = nullptr);
+std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, ReflectionData* reflection = nullptr);
+std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, ReflectionData* reflection = nullptr);
+std::optional<GPUTexture> CreateGPUTexture(const SDL_GPUTextureCreateInfo& create_info);
+std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(const SDL_GPUTransferBufferCreateInfo& create_info);
 std::optional<Window> CreateWindow(const std::string& title, int w, int h);
 
 //
 // Other helper functions
 //
-GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command_buffer);
-void SubmitGPUCommandBufferAndWait(SDL_GPUDevice* fence, SDL_GPUCommandBuffer* command_buffer);
+GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUCommandBuffer* command_buffer);
+void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer);
+
+enum BlendStateConfig {
+    BSC_NONE,
+    BSC_ORDERED_TRANSPARENCY
+};
+SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config);
 
 template<typename T>
 struct GPUResourceEx {
@@ -101,8 +111,6 @@ struct GPUResourceEx {
     [[nodiscard]] auto Get() const { return m_res.get(); }
 
 protected:
-    void SetDevice(SDL_GPUDevice* device) { m_res.get_deleter().device = device; }
-    SDL_GPUDevice* Device() const { return m_res.get_deleter().device; }
     void Set(T&& resource) { m_res = std::move(resource); }
 
     T m_res;
@@ -114,7 +122,6 @@ protected:
 //
 struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
     static std::optional<GPUComputePipelineEx> Create(
-        SDL_GPUDevice* device,
         const std::string& path,
         const ShaderDefineVector& defines
     );
@@ -146,7 +153,6 @@ struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
     // of `SDL_GPUGraphicsPipelineCreateInfo` are automatically filled via
     // shader compilation/reflection.
     static std::optional<GPUGraphicsPipelineEx> Create(
-        SDL_GPUDevice* device,
         const std::string& path,
         const SDL_GPUGraphicsPipelineCreateInfo& create_info
     );
@@ -163,7 +169,7 @@ private:
 };
 
 struct GPUTextureEx : GPUResourceEx<GPUTexture> {
-    static std::optional<GPUTextureEx> Create(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo& create_info);
+    static std::optional<GPUTextureEx> Create( const SDL_GPUTextureCreateInfo& create_info);
 
     // Resizes the texture if one of the dimensions is less than the required
     // ones. All data gets erased.
@@ -189,7 +195,7 @@ struct GPUTransferBufferEx : GPUResourceEx<GPUTransferBuffer> {
         SDL_GPUBuffer* buffer      = nullptr;
     };
 
-    static std::optional<GPUTransferBufferEx> Create(SDL_GPUDevice* device, const SDL_GPUTransferBufferCreateInfo& create_info);
+    static std::optional<GPUTransferBufferEx> Create(const SDL_GPUTransferBufferCreateInfo& create_info);
 
     bool EnsureSize(u32 new_size);
     void Copy(void* ptr, size_t size, bool cycle = false);
@@ -203,7 +209,7 @@ private:
 // Eliminates some boilerplate
 //
 struct ImGuiHelper {
-    ImGuiHelper(SDL_Window* window, SDL_GPUDevice* device);
+    ImGuiHelper();
     ~ImGuiHelper();
     ImGuiHelper(const ImGuiHelper&) = delete;
     ImGuiHelper& operator=(const ImGuiHelper&) = delete;
@@ -214,9 +220,5 @@ struct ImGuiHelper {
     void EndFrame();
     void ControlPanelAndScene(GPUTextureEx& scene_texture, std::function<void()> control_panel, bool* scene_is_focused = nullptr);
     void DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height, bool clear = false);
-private:
-    SDL_GPUDevice* m_device;
-
-    ImGuiIO* m_io;
 };
 

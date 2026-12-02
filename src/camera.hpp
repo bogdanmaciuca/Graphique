@@ -23,7 +23,6 @@ public:
 
     vec3 GetPosition() const { return m_position; }
     vec3 GetFront() const { return m_front; }
-
 private:
     void UpdateCameraVectors();
 

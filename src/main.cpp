@@ -9,51 +9,39 @@ constexpr int WND_W = 1200;
 constexpr int WND_H = 800;
 
 int main() {
-    Window window = CreateWindow("Voxelino", WND_W, WND_H).value();
-    GPUDevice device = CreateGPUDevice().value();
-    SDL_ClaimWindowForGPUDevice(device.get(), window.get());
-
-    ImGuiHelper imgui(window.get(), device.get());
-
-    ModelLoader model_loader(device.get());
+    GPUContext context("Voxelino", WND_W, WND_H);
+    ImGuiHelper imgui;
+    ModelLoader model_loader;
 
     Camera camera;
     const bool* keys = SDL_GetKeyboardState(nullptr);
 
-    auto scene_texture = GPUTextureEx::Create(device.get(), {
-        .format = SDL_GetGPUSwapchainTextureFormat(device.get(), window.get()),
+    auto scene_texture = GPUTextureEx::Create({
+        .format = SDL_GetGPUSwapchainTextureFormat(g_device, g_window),
         .usage  = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
         .width  = WND_W,
         .height = WND_H,
     }).value();
 
-    auto depth_texture = GPUTextureEx::Create(device.get(), {
+    auto depth_texture = GPUTextureEx::Create({
         .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
         .usage  = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
         .width  = WND_W,
         .height = WND_H,
     }).value();
 
-    SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(device.get());
+    SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
     Model model = model_loader.Load(command_buffer, "models/cornell_box/scene.gltf").value();
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
 
-    SDL_WaitForGPUFences(device.get(), true, &fence, 1);
-    SDL_ReleaseGPUFence(device.get(), fence);
+    SDL_WaitForGPUFences(g_device, true, &fence, 1);
+    SDL_ReleaseGPUFence(g_device, fence);
 
     SDL_GPUColorTargetDescription swapchain_color_target = {
-        .format = SDL_GetGPUSwapchainTextureFormat(device.get(), window.get()),
-        .blend_state = {
-            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA,
-            .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-            .color_blend_op        = SDL_GPU_BLENDOP_ADD,
-            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
-            .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-            .alpha_blend_op        = SDL_GPU_BLENDOP_ADD,
-            .enable_blend          = true,
-        }
+        .format      = SDL_GetGPUSwapchainTextureFormat(g_device, g_window),
+        .blend_state = GenerateBlendState(BSC_ORDERED_TRANSPARENCY)
     };
-    auto pipeline = GPUGraphicsPipelineEx::Create(device.get(), "shaders/basic.glsl", {
+    auto pipeline = GPUGraphicsPipelineEx::Create("shaders/basic.glsl", {
         .depth_stencil_state = {
             .compare_op = SDL_GPU_COMPAREOP_LESS,
             .enable_depth_test = true,
@@ -68,8 +56,11 @@ int main() {
     }).value();
 
     bool scene_is_focused = true;
-    MainLoop(window.get(), device.get(), {
+    MainLoop({
         .on_event = [&](const SDL_Event& event) -> bool {
+            if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+                // Zoom
+            }
             return false;
         },
 
@@ -137,7 +128,5 @@ int main() {
             imgui.DispatchRenderPass(command_buffer, swapchain_texture, swapchain_width, swapchain_height, true);
         }
     });
-
-    SDL_ReleaseWindowFromGPUDevice(device.get(), window.get());
 }
 

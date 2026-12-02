@@ -4,6 +4,9 @@
 #include "log.hpp"
 #include "util.hpp"
 
+SDL_GPUDevice* g_device;
+SDL_Window*    g_window;
+
 namespace {
     u32 VertexElementFormatSize(SDL_GPUVertexElementFormat format) {
         switch (format) {
@@ -218,44 +221,49 @@ std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code) {
     return data;
 }
 
-std::optional<Window> CreateWindow(const std::string& title, int w, int h) {
-    auto window = SDL_CreateWindow(title.c_str(), w, h, SDL_WINDOW_RESIZABLE);
-    if (window == nullptr) {
-        LogError("Failed to create window: {}", SDL_GetError());
-        return std::nullopt;
+GPUContext::GPUContext(const std::string& title, int width, int height) {
+    g_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_RESIZABLE);
+    if (g_window == nullptr) {
+        LogError("Could not create window: {}. Exitting.", SDL_GetError());
+        exit(1);
     }
-    return Window(window);
+
+    g_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, FL_DEBUG, nullptr);
+    if (g_device == nullptr) {
+        LogError("Could not create GPU device: {}. Exitting.", SDL_GetError());
+        exit(1);
+    }
+
+    if (!SDL_ClaimWindowForGPUDevice(g_device, g_window)) {
+        LogError("Could not claim window for GPU device: {}", SDL_GetError());
+    }
 }
 
-std::optional<GPUDevice> CreateGPUDevice() {
-    auto device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, FL_DEBUG, nullptr);
-    if (device == nullptr) {
-        LogError("Failed to create GPU device: {}", SDL_GetError());
-        return std::nullopt;
-    }
-    return GPUDevice(device);
+GPUContext::~GPUContext() {
+    SDL_ReleaseWindowFromGPUDevice(g_device, g_window);
+    SDL_WaitForGPUIdle(g_device);
+    SDL_DestroyGPUDevice(g_device);
 }
 
-std::optional<GPUBuffer> CreateGPUBuffer(SDL_GPUDevice* device, const SDL_GPUBufferCreateInfo& create_info) {
-    auto buffer = SDL_CreateGPUBuffer(device, &create_info);
+std::optional<GPUBuffer> CreateGPUBuffer(const SDL_GPUBufferCreateInfo& create_info) {
+    auto buffer = SDL_CreateGPUBuffer(g_device, &create_info);
     if (buffer == nullptr) {
         LogError("Failed to create GPU buffer: {}", SDL_GetError());
         return std::nullopt;
     }
-    return GPUBuffer(buffer, ResourceDeleter{ device });
+    return GPUBuffer(buffer);
 }
 
-std::optional<GPUComputePipeline> CreateGPUComputePipeline(SDL_GPUDevice* device, const SDL_GPUComputePipelineCreateInfo& create_info) {
-    auto pipeline = SDL_CreateGPUComputePipeline(device, &create_info);
+std::optional<GPUComputePipeline> CreateGPUComputePipeline(const SDL_GPUComputePipelineCreateInfo& create_info) {
+    auto pipeline = SDL_CreateGPUComputePipeline(g_device, &create_info);
     if (pipeline == nullptr) {
         LogError("Failed to create GPU compute pipeline: {}", SDL_GetError());
         return std::nullopt;
     }
-    return GPUComputePipeline(pipeline, ResourceDeleter{ device });
+    return GPUComputePipeline(pipeline);
 }
 
 std::optional<GPUComputePipeline> CreateGPUComputePipeline(
-    SDL_GPUDevice* device,
     const std::string& path,
     ShaderDefineVector defines,
     ReflectionData* reflection
@@ -270,7 +278,7 @@ std::optional<GPUComputePipeline> CreateGPUComputePipeline(
         return std::nullopt;
     }
 
-    std::optional<GPUComputePipeline> pipeline = CreateGPUComputePipeline(device, {
+    std::optional<GPUComputePipeline> pipeline = CreateGPUComputePipeline({
         .code_size                      = code->size() * sizeof(u32),
         .code                           = reinterpret_cast<const Uint8*>(code->data()),
         .entrypoint                     = "main",
@@ -296,26 +304,25 @@ std::optional<GPUComputePipeline> CreateGPUComputePipeline(
     return pipeline;
 }
 
-std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(SDL_GPUDevice* device, const SDL_GPUGraphicsPipelineCreateInfo& create_info) {
-    auto pipeline = SDL_CreateGPUGraphicsPipeline(device, &create_info);
+std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(const SDL_GPUGraphicsPipelineCreateInfo& create_info) {
+    auto pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &create_info);
     if (pipeline == nullptr) {
         LogError("Failed to create GPU graphics pipeline: {}", SDL_GetError());
         return std::nullopt;
     }
-    return GPUGraphicsPipeline(pipeline, ResourceDeleter{ device });
+    return GPUGraphicsPipeline(pipeline);
 }
 
-std::optional<GPUShader> CreateGPUShader(SDL_GPUDevice* device, const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines) {
-    auto shader = SDL_CreateGPUShader(device, &create_info);
+std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines) {
+    auto shader = SDL_CreateGPUShader(g_device, &create_info);
     if (shader == nullptr) {
         LogError("Failed to create GPU shader: {}", SDL_GetError());
         return std::nullopt;
     }
-    return GPUShader(shader, ResourceDeleter{ device });
+    return GPUShader(shader);
 }
 
 std::optional<GPUShader> CreateGPUShader(
-    SDL_GPUDevice* device,
     const std::string& path,
     const ShaderDefineVector& defines,
     ReflectionData* reflection
@@ -324,10 +331,10 @@ std::optional<GPUShader> CreateGPUShader(
     EShLanguage glslang_stage;
 
     if (path.ends_with(".vert")) {
-        return CreateGPUShaderVertex(device, path, reflection);
+        return CreateGPUShaderVertex(path, reflection);
     }
     else if (path.ends_with(".frag")) {
-        return CreateGPUShaderFragment(device, path, reflection);
+        return CreateGPUShaderFragment(path, reflection);
     }
     else {
         LogError("Cannot deduce shader type from this extension: {}", path);
@@ -335,7 +342,7 @@ std::optional<GPUShader> CreateGPUShader(
     }
 }
 
-std::optional<GPUShader> CreateGPUShaderVertex(SDL_GPUDevice* device, const std::string& path, ReflectionData* reflection) {
+std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, ReflectionData* reflection) {
     std::optional<std::vector<u32>> code = CompileShader(path, EShLangVertex, {{"VS", ""}});
     if (!code) {
         return std::nullopt;
@@ -358,7 +365,7 @@ std::optional<GPUShader> CreateGPUShaderVertex(SDL_GPUDevice* device, const std:
         .num_uniform_buffers  = data->num_uniform_buffers,
     };
 
-    std::optional<GPUShader> shader = CreateGPUShader(device, create_info);
+    std::optional<GPUShader> shader = CreateGPUShader(create_info);
     if (!shader) {
         return std::nullopt;
     }
@@ -370,7 +377,7 @@ std::optional<GPUShader> CreateGPUShaderVertex(SDL_GPUDevice* device, const std:
     return shader;
 }
 
-std::optional<GPUShader> CreateGPUShaderFragment(SDL_GPUDevice* device, const std::string& path, ReflectionData* reflection) {
+std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, ReflectionData* reflection) {
     std::optional<std::vector<u32>> code = CompileShader(path, EShLangFragment, {{"FS", ""}});
     if (!code) {
         return std::nullopt;
@@ -393,7 +400,7 @@ std::optional<GPUShader> CreateGPUShaderFragment(SDL_GPUDevice* device, const st
         .num_uniform_buffers  = data->num_uniform_buffers,
     };
 
-    std::optional<GPUShader> shader = CreateGPUShader(device, create_info);
+    std::optional<GPUShader> shader = CreateGPUShader(create_info);
     if (!shader) {
         return std::nullopt;
     }
@@ -405,52 +412,78 @@ std::optional<GPUShader> CreateGPUShaderFragment(SDL_GPUDevice* device, const st
     return shader;
 }
 
-std::optional<GPUTexture> CreateGPUTexture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo& create_info) {
-    auto texture = SDL_CreateGPUTexture(device, &create_info);
+std::optional<GPUTexture> CreateGPUTexture(const SDL_GPUTextureCreateInfo& create_info) {
+    auto texture = SDL_CreateGPUTexture(g_device, &create_info);
     if (texture == nullptr) {
         LogError("Failed to create GPU texture: {}", SDL_GetError());
         return std::nullopt;
     }
-    return GPUTexture(texture, ResourceDeleter{ device });
+    return GPUTexture(texture);
 }
 
-std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(SDL_GPUDevice* device, const SDL_GPUTransferBufferCreateInfo& create_info) {
-    auto transfer_buffer = SDL_CreateGPUTransferBuffer(device, &create_info);
+std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(const SDL_GPUTransferBufferCreateInfo& create_info) {
+    auto transfer_buffer = SDL_CreateGPUTransferBuffer(g_device, &create_info);
     if (transfer_buffer == nullptr) {
         LogError("Failed to create GPU transfer buffer: {}", SDL_GetError());
         return std::nullopt;
     }
-    return GPUTransferBuffer(transfer_buffer, ResourceDeleter{ device });
+    return GPUTransferBuffer(transfer_buffer);
 }
 
-std::optional<GPUSampler> CreateGPUSampler(SDL_GPUDevice* device, const SDL_GPUSamplerCreateInfo& create_info) {
-    auto sampler = SDL_CreateGPUSampler(device, &create_info);
+std::optional<GPUSampler> CreateGPUSampler(const SDL_GPUSamplerCreateInfo& create_info) {
+    auto sampler = SDL_CreateGPUSampler(g_device, &create_info);
     if (sampler == nullptr) {
         LogError("Failed to create GPU sampler: {}", SDL_GetError());
         return std::nullopt;
     }
-    return GPUSampler(sampler, ResourceDeleter{ device });
+    return GPUSampler(sampler);
 }
 
-GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command_buffer) {
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
-    return GPUFence(fence, ResourceDeleter{ device });
+std::optional<Window> CreateWindow(const std::string& title, int w, int h) {
+    auto window = SDL_CreateWindow(title.c_str(), w, h, SDL_WINDOW_RESIZABLE);
+    if (window == nullptr) {
+        LogError("Failed to create window: {}", SDL_GetError());
+        return std::nullopt;
+    }
+    return Window(window);
 }
 
-void SubmitGPUCommandBufferAndWait(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command_buffer) {
+GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUCommandBuffer* command_buffer) {
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
-    SDL_WaitForGPUFences(device, true, &fence, 1);
-    SDL_ReleaseGPUFence(device, fence);
+    return GPUFence(fence);
+}
+
+void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer) {
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
+    SDL_WaitForGPUFences(g_device, true, &fence, 1);
+    SDL_ReleaseGPUFence(g_device, fence);
+}
+
+SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config) {
+    switch (config) {
+        case BSC_NONE:
+            return {};
+        case BSC_ORDERED_TRANSPARENCY:
+            return {
+                .src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+                .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                .color_blend_op        = SDL_GPU_BLENDOP_ADD,
+                .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                .alpha_blend_op        = SDL_GPU_BLENDOP_ADD,
+                .enable_blend          = true,
+            };
+        default:
+            assert(false && "Invalid blend state config enum.");
+    }
 }
 
 std::optional<GPUComputePipelineEx> GPUComputePipelineEx::Create(
-    SDL_GPUDevice* device,
     const std::string& path,
     const ShaderDefineVector& defines
 ) {
     GPUComputePipelineEx pipeline;
     pipeline.m_path = path;
-    pipeline.SetDevice(device);
 
     std::error_code ec;
     pipeline.m_last_write_time = std::filesystem::last_write_time(path, ec);
@@ -522,7 +555,7 @@ void GPUComputePipelineEx::DispatchAsPass(
 bool GPUComputePipelineEx::RebuildPipeline() {
     ReflectionData reflection{};
     std::optional<GPUComputePipeline> new_pipeline = CreateGPUComputePipeline(
-        Device(), m_path, m_defines, &reflection);
+        m_path, m_defines, &reflection);
 
     if (!new_pipeline) {
         return false;
@@ -538,7 +571,6 @@ bool GPUComputePipelineEx::RebuildPipeline() {
 }
 
 std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
-    SDL_GPUDevice* device,
     const std::string& path,
     const SDL_GPUGraphicsPipelineCreateInfo& create_info
 ) {
@@ -553,8 +585,6 @@ std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
     }
 
     pipeline.m_create_info = create_info;
-
-    pipeline.SetDevice(device);
 
     if (create_info.target_info.num_color_targets > 0 && create_info.target_info.color_target_descriptions != nullptr) {
         pipeline.m_color_targets.assign(
@@ -573,12 +603,12 @@ std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
 
 bool GPUGraphicsPipelineEx::RebuildPipeline() {
     ReflectionData vs_refl{};
-    std::optional<GPUShader> vs = CreateGPUShaderVertex(Device(), m_path, &vs_refl);
+    std::optional<GPUShader> vs = CreateGPUShaderVertex(m_path, &vs_refl);
     if (!vs) {
         return false;
     }
 
-    std::optional<GPUShader> fs = CreateGPUShaderFragment(Device(), m_path);
+    std::optional<GPUShader> fs = CreateGPUShaderFragment(m_path);
     if (!fs) {
         return false;
     }
@@ -613,7 +643,7 @@ bool GPUGraphicsPipelineEx::RebuildPipeline() {
     };
 
     std::optional<GPUGraphicsPipeline> new_pipeline = CreateGPUGraphicsPipeline(
-        Device(), m_create_info);
+        m_create_info);
     if (!new_pipeline) {
         m_create_info.vertex_shader = nullptr;
         m_create_info.fragment_shader = nullptr;
@@ -643,17 +673,16 @@ bool GPUGraphicsPipelineEx::ReloadIfModified() {
     return RebuildPipeline();
 }
 
-std::optional<GPUTextureEx> GPUTextureEx::Create(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo& create_info) {
+std::optional<GPUTextureEx> GPUTextureEx::Create(const SDL_GPUTextureCreateInfo& create_info) {
     GPUTextureEx texture_ex;
     texture_ex.m_create_info = create_info;
     if (texture_ex.m_create_info.layer_count_or_depth == 0) texture_ex.m_create_info.layer_count_or_depth = 1;
     if (texture_ex.m_create_info.num_levels == 0)           texture_ex.m_create_info.num_levels = 1;
-    std::optional<GPUTexture> texture = CreateGPUTexture(device, texture_ex.m_create_info);
+    std::optional<GPUTexture> texture = CreateGPUTexture(texture_ex.m_create_info);
     if (!texture) {
         return std::nullopt;
     }
 
-    texture_ex.SetDevice(device);
     texture_ex.Set(std::move(*texture));
     return texture_ex;
 }
@@ -663,7 +692,7 @@ bool GPUTextureEx::Recreate(u32 width, u32 height, u32 depth) {
         LogError("Cannot create texture with dimensions {}x{}x{}", width, height, depth);
         return false;
     }
-    if (Device() == nullptr) {
+    if (g_device == nullptr) {
         LogError("Cannot recreate texture without a GPU device");
         return false;
     }
@@ -673,7 +702,7 @@ bool GPUTextureEx::Recreate(u32 width, u32 height, u32 depth) {
     create_info.height                   = height;
     create_info.layer_count_or_depth     = depth;
 
-    std::optional<GPUTexture> new_texture = CreateGPUTexture(Device(), create_info);
+    std::optional<GPUTexture> new_texture = CreateGPUTexture(create_info);
     if (!new_texture) {
         return false;
     }
@@ -714,11 +743,10 @@ bool GPUTextureEx::Resize(u32 width, u32 height, u32 depth) {
 }
 
 std::optional<GPUTransferBufferEx> GPUTransferBufferEx::Create(
-    SDL_GPUDevice* device,
     const SDL_GPUTransferBufferCreateInfo& create_info
 ) {
     GPUTransferBufferEx transfer_buffer;
-    auto res = CreateGPUTransferBuffer(device, create_info);
+    auto res = CreateGPUTransferBuffer(create_info);
     if (!res) {
         return std::nullopt;
     }
@@ -730,7 +758,7 @@ std::optional<GPUTransferBufferEx> GPUTransferBufferEx::Create(
 bool GPUTransferBufferEx::EnsureSize(u32 new_size) {
     if (new_size > m_create_info.size) {
         m_create_info.size = new_size;
-        auto new_transfer_buffer = CreateGPUTransferBuffer(Device(), m_create_info);
+        auto new_transfer_buffer = CreateGPUTransferBuffer(m_create_info);
         if (!new_transfer_buffer) {
             std::cerr << "Could not resize transfer buffer to new size " << new_size << "\n";
             return false;
@@ -743,9 +771,9 @@ bool GPUTransferBufferEx::EnsureSize(u32 new_size) {
 void GPUTransferBufferEx::Copy(void* ptr, size_t size, bool cycle) {
     assert(m_res);
 
-    void* mem = SDL_MapGPUTransferBuffer(Device(), m_res.get(), cycle);
+    void* mem = SDL_MapGPUTransferBuffer(g_device, m_res.get(), cycle);
     memcpy(mem, ptr, size);
-    SDL_UnmapGPUTransferBuffer(Device(), m_res.get());
+    SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
 }
 
 void GPUTransferBufferEx::CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::initializer_list<Data> datas, bool cycle) {
@@ -763,7 +791,7 @@ void GPUTransferBufferEx::CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, st
     std::vector<SrcDst> src_dst_vec;
 
     // Copy to transfer buffer memory and populate src_dst_vec
-    void* mem = SDL_MapGPUTransferBuffer(Device(), m_res.get(), cycle);
+    void* mem = SDL_MapGPUTransferBuffer(g_device, m_res.get(), cycle);
     u32 offset = 0;
     for (const auto& data : datas) {
         memcpy((byte*)mem + offset, data.src_ptr, data.src_size);
@@ -773,7 +801,7 @@ void GPUTransferBufferEx::CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, st
         });
         offset += data.src_size;
     }
-    SDL_UnmapGPUTransferBuffer(Device(), m_res.get());
+    SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
 
     // Upload from transfer buffer to GPU buffers
     auto copy_pass = SDL_BeginGPUCopyPass(command_buffer);
@@ -783,23 +811,20 @@ void GPUTransferBufferEx::CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, st
     SDL_EndGPUCopyPass(copy_pass);
 }
 
-ImGuiHelper::ImGuiHelper(SDL_Window* window, SDL_GPUDevice* device) :
-    m_device(device)
-{
+ImGuiHelper::ImGuiHelper() {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGui_ImplSDL3_InitForSDLGPU(window);
+    ImGui_ImplSDL3_InitForSDLGPU(g_window);
     ImGui_ImplSDLGPU3_InitInfo init_info = {
-        .Device = device,
-        .ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(device, window)
+        .Device            = g_device,
+        .ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(g_device, g_window)
     };
     ImGui_ImplSDLGPU3_Init(&init_info);
-    m_io = &ImGui::GetIO();
-    m_io->ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 }
 
 ImGuiHelper::~ImGuiHelper() {
-    SDL_WaitForGPUIdle(m_device);
+    SDL_WaitForGPUIdle(g_device);
     ImGui_ImplSDL3_Shutdown();
     ImGui_ImplSDLGPU3_Shutdown();
     ImGui::DestroyContext();

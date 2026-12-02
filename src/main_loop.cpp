@@ -1,8 +1,9 @@
 #include "main_loop.hpp"
 
+#include "helpers.hpp"
 #include "log.hpp"
 
-void MainLoop(SDL_Window* window, SDL_GPUDevice* device, const MainLoopCallbacks& callbacks) {
+void MainLoop(const MainLoopCallbacks& callbacks) {
     bool  running      = true;
     float timestep     = FIXED_TIMESTEP;
     auto  current_time = std::chrono::high_resolution_clock::now();
@@ -37,12 +38,12 @@ void MainLoop(SDL_Window* window, SDL_GPUDevice* device, const MainLoopCallbacks
         }
 
         if (callbacks.variable_update) {
-            SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(device);
+            SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
             SDL_GPUTexture* swapchain_texture;
             u32 swapchain_width, swapchain_height;
             if (!SDL_WaitAndAcquireGPUSwapchainTexture(
                 command_buffer,
-                window,
+                g_window,
                 &swapchain_texture,
                 &swapchain_width,
                 &swapchain_height
