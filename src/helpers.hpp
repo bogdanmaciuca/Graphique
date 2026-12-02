@@ -169,7 +169,7 @@ private:
 };
 
 struct GPUTextureEx : GPUResourceEx<GPUTexture> {
-    static std::optional<GPUTextureEx> Create( const SDL_GPUTextureCreateInfo& create_info);
+    static std::optional<GPUTextureEx> Create(const SDL_GPUTextureCreateInfo& create_info, bool lazy = false);
 
     // Resizes the texture if one of the dimensions is less than the required
     // ones. All data gets erased.

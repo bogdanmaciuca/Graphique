@@ -5,8 +5,6 @@
 #include "model_loader.hpp"
 #include "util.hpp"
 
-#include <glm/gtc/type_ptr.hpp>
-
 constexpr int WND_W = 1200;
 constexpr int WND_H = 800;
 
@@ -23,16 +21,15 @@ int main() {
     auto scene_texture = GPUTextureEx::Create({
         .format = SDL_GetGPUSwapchainTextureFormat(g_device, g_window),
         .usage  = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
-        .width  = WND_W,
-        .height = WND_H,
-    }).value();
+    }, true).value();
+
+    ControlPanelAndScene control_panel_and_scene(scene_texture);
+    ImGuizmo::GetStyle().HatchedAxisLineThickness = 0.0f;
 
     auto depth_texture = GPUTextureEx::Create({
         .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
         .usage  = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-        .width  = WND_W,
-        .height = WND_H,
-    }).value();
+    }, true).value();
 
     SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
     Model model = model_loader.Load(command_buffer, "models/cornell_box/scene.gltf").value();
@@ -78,12 +75,7 @@ int main() {
             u32 swapchain_width,
             u32 swapchain_height
         ) {
-            auto scene_info = scene_texture.GetCreateInfo();
-            float aspect = (float)scene_texture.GetWidth() / scene_texture.GetHeight();
-            mat4 proj = glm::perspective(glm::radians(45.0f), aspect, 0.001f, 100.0f);
-            mat4 view = camera.GetViewMatrix();
-
-            const bool gizmo_active = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+            const bool gizmo_active = ImGuizmo::IsUsing();
 
             if (scene_is_focused && !gizmo_active) {
                 // Mouse
@@ -99,19 +91,32 @@ int main() {
                 else if (keys[SDL_SCANCODE_D]) camera.ProcessKeyboard(CameraMovement::Right, dt);
             }
 
-            imgui.ControlPanelAndScene(scene_texture, [&]() {
-                ImGui::Text("Hello boi");
-            }, &scene_is_focused, [&](const ImVec2& image_pos, const ImVec2& image_size) {
-                ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
-                ImGuizmo::SetRect(image_pos.x, image_pos.y, image_size.x, image_size.y);
-                ImGuizmo::Manipulate(
-                    glm::value_ptr(view),
-                    glm::value_ptr(proj),
-                    ImGuizmo::SCALE | ImGuizmo::TRANSLATE,
-                    ImGuizmo::WORLD,
-                    glm::value_ptr(model_transform)
-                );
-            });
+            imgui.NewFrame();
+
+            control_panel_and_scene.BeginControlPanel();
+            ImGui::Text("Hello boi");
+            control_panel_and_scene.EndControlPanel();
+
+            control_panel_and_scene.BeginScene();
+            float aspect = (float)scene_texture.GetWidth() / scene_texture.GetHeight();
+            mat4 proj = glm::perspective(glm::radians(45.0f), aspect, 0.001f, 100.0f);
+            mat4 view = camera.GetViewMatrix();
+
+            const auto image_pos = control_panel_and_scene.GetScenePos();
+            const auto image_size = control_panel_and_scene.GetSceneSize();
+            ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
+            ImGuizmo::SetRect(image_pos.x, image_pos.y, image_size.x, image_size.y);
+            ImGuizmo::Manipulate(
+                glm::value_ptr(view),
+                glm::value_ptr(proj),
+                ImGuizmo::TRANSLATE,
+                ImGuizmo::WORLD,
+                glm::value_ptr(model_transform)
+            );
+            control_panel_and_scene.EndScene();
+
+            imgui.EndFrame();
+
             depth_texture.Resize(scene_texture.GetWidth(), scene_texture.GetHeight());
 
             // Push uniforms

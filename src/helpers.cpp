@@ -674,17 +674,20 @@ bool GPUGraphicsPipelineEx::ReloadIfModified() {
     return RebuildPipeline();
 }
 
-std::optional<GPUTextureEx> GPUTextureEx::Create(const SDL_GPUTextureCreateInfo& create_info) {
+std::optional<GPUTextureEx> GPUTextureEx::Create(const SDL_GPUTextureCreateInfo& create_info, bool lazy) {
     GPUTextureEx texture_ex;
     texture_ex.m_create_info = create_info;
     if (texture_ex.m_create_info.layer_count_or_depth == 0) texture_ex.m_create_info.layer_count_or_depth = 1;
     if (texture_ex.m_create_info.num_levels == 0)           texture_ex.m_create_info.num_levels = 1;
-    std::optional<GPUTexture> texture = CreateGPUTexture(texture_ex.m_create_info);
-    if (!texture) {
-        return std::nullopt;
+
+    if (!lazy) {
+        std::optional<GPUTexture> texture = CreateGPUTexture(texture_ex.m_create_info);
+        if (!texture) {
+            return std::nullopt;
+        }
+        texture_ex.Set(std::move(*texture));
     }
 
-    texture_ex.Set(std::move(*texture));
     return texture_ex;
 }
 
