@@ -22,6 +22,8 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
+#include "ImGuizmo.h"
+
 #define GLM_ENABLE_EXPERIMENTAL
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"

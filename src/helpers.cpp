@@ -838,6 +838,7 @@ void ImGuiHelper::NewFrame() {
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    ImGuizmo::BeginFrame();
 }
 
 void ImGuiHelper::EndFrame() {
@@ -868,7 +869,12 @@ void ImGuiHelper::DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_G
     SDL_EndGPURenderPass(render_pass);
 }
 
-void ImGuiHelper::ControlPanelAndScene(GPUTextureEx& scene_texture, std::function<void()> control_panel, bool* scene_is_focused) {
+void ImGuiHelper::ControlPanelAndScene(
+    GPUTextureEx& scene_texture,
+    std::function<void()> control_panel,
+    bool* scene_is_focused,
+    std::function<void(const ImVec2& image_pos, const ImVec2& image_size)> scene_overlay
+) {
     NewFrame();
 
     if (!m_docks_initialized) {
@@ -907,11 +913,16 @@ void ImGuiHelper::ControlPanelAndScene(GPUTextureEx& scene_texture, std::functio
     }
 
     auto available_scene_region = ImGui::GetContentRegionAvail();
+    const ImVec2 image_pos = ImGui::GetCursorScreenPos();
     scene_texture.Resize(available_scene_region.x, available_scene_region.y);
     ImGui::Image(
         (ImTextureID)scene_texture.Get(),
         ImVec2(scene_texture.GetWidth(), scene_texture.GetHeight())
     );
+
+    if (scene_overlay) {
+        scene_overlay(image_pos, available_scene_region);
+    }
 
     ImGui::End();
 

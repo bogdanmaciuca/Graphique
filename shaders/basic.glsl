@@ -8,14 +8,16 @@ layout(location = 2) in vec2 in_uv;
 
 layout(set = 1, binding = 0) uniform Matrices {
     mat4 mvp;
+    mat4 model;
 };
 
 layout(location = 0) out vec3 v_normal;
 layout(location = 1) out vec2 v_uv;
 
 void main() {
-    v_normal = in_normal;
-    v_uv     = in_uv;
+    mat3 normal_matrix = mat3(transpose(inverse(model)));
+    v_normal    = normal_matrix * in_normal;
+    v_uv        = in_uv;
     gl_Position = mvp * vec4(in_position, 1.0);
 }
 

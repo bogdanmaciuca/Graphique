@@ -5,6 +5,8 @@
 #include "model_loader.hpp"
 #include "util.hpp"
 
+#include <glm/gtc/type_ptr.hpp>
+
 constexpr int WND_W = 1200;
 constexpr int WND_H = 800;
 
@@ -15,6 +17,8 @@ int main() {
 
     Camera camera;
     const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    mat4 model_transform = mat4(1.0f);
 
     auto scene_texture = GPUTextureEx::Create({
         .format = SDL_GetGPUSwapchainTextureFormat(g_device, g_window),
@@ -74,7 +78,14 @@ int main() {
             u32 swapchain_width,
             u32 swapchain_height
         ) {
-            if (scene_is_focused) {
+            auto scene_info = scene_texture.GetCreateInfo();
+            float aspect = (float)scene_texture.GetWidth() / scene_texture.GetHeight();
+            mat4 proj = glm::perspective(glm::radians(45.0f), aspect, 0.001f, 100.0f);
+            mat4 view = camera.GetViewMatrix();
+
+            const bool gizmo_active = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+
+            if (scene_is_focused && !gizmo_active) {
                 // Mouse
                 vec2 delta = GetMouseDelta();
                 if (LeftMouseButtonDown()) {
@@ -90,14 +101,29 @@ int main() {
 
             imgui.ControlPanelAndScene(scene_texture, [&]() {
                 ImGui::Text("Hello boi");
-            }, &scene_is_focused);
+            }, &scene_is_focused, [&](const ImVec2& image_pos, const ImVec2& image_size) {
+                ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
+                ImGuizmo::SetRect(image_pos.x, image_pos.y, image_size.x, image_size.y);
+                ImGuizmo::Manipulate(
+                    glm::value_ptr(view),
+                    glm::value_ptr(proj),
+                    ImGuizmo::SCALE | ImGuizmo::TRANSLATE,
+                    ImGuizmo::WORLD,
+                    glm::value_ptr(model_transform)
+                );
+            });
             depth_texture.Resize(scene_texture.GetWidth(), scene_texture.GetHeight());
 
             // Push uniforms
-            auto scene_info = scene_texture.GetCreateInfo();
-            float aspect = (float)scene_texture.GetWidth() / scene_texture.GetHeight();
-            mat4 view_proj = glm::perspective(glm::radians(45.0f), aspect, 0.001f, 100.0f) * camera.GetViewMatrix();
-            SDL_PushGPUVertexUniformData(command_buffer, 0, &view_proj, sizeof(view_proj));
+            struct SceneUniforms {
+                mat4 mvp;
+                mat4 model;
+            };
+            SceneUniforms uniforms{
+                .mvp   = proj * view * model_transform,
+                .model = model_transform,
+            };
+            SDL_PushGPUVertexUniformData(command_buffer, 0, &uniforms, sizeof(uniforms));
 
             // Render into the offscreen scene texture
             SDL_GPUColorTargetInfo color_target = {

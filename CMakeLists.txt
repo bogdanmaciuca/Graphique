@@ -93,6 +93,15 @@ target_include_directories(imgui PUBLIC
 )
 target_link_libraries(imgui PUBLIC SDL3::SDL3)
 
+# ImGuizmo
+add_library(imguizmo STATIC
+    vendor/imguizmo/ImGuizmo.cpp
+)
+target_include_directories(imguizmo PUBLIC
+    vendor/imguizmo
+)
+target_link_libraries(imguizmo PUBLIC imgui)
+
 add_executable(${PROJECT_NAME} ${SRCS})
 
 target_precompile_headers(${PROJECT_NAME} PUBLIC src/pch.hpp)
@@ -110,6 +119,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     glslang::SPIRV
     spirv-reflect-static
     imgui
+    imguizmo
     assimp::assimp
 )
 

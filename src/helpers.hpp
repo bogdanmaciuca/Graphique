@@ -192,7 +192,7 @@ struct GPUTransferBufferEx : GPUResourceEx<GPUTransferBuffer> {
     struct Data {
         void*          src_ptr  = nullptr;
         size_t         src_size = 0;
-        SDL_GPUBuffer* buffer      = nullptr;
+        SDL_GPUBuffer* buffer   = nullptr;
     };
 
     static std::optional<GPUTransferBufferEx> Create(const SDL_GPUTransferBufferCreateInfo& create_info);
@@ -218,7 +218,12 @@ struct ImGuiHelper {
 
     void NewFrame();
     void EndFrame();
-    void ControlPanelAndScene(GPUTextureEx& scene_texture, std::function<void()> control_panel, bool* scene_is_focused = nullptr);
+    void ControlPanelAndScene(
+        GPUTextureEx& scene_texture,
+        std::function<void()> control_panel,
+        bool* scene_is_focused = nullptr,
+        std::function<void(const ImVec2& image_pos, const ImVec2& image_size)> scene_overlay = nullptr
+    );
     void DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height, bool clear = false);
 private:
     ImGuiID m_dockspace_id      = 0;
