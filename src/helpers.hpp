@@ -220,5 +220,8 @@ struct ImGuiHelper {
     void EndFrame();
     void ControlPanelAndScene(GPUTextureEx& scene_texture, std::function<void()> control_panel, bool* scene_is_focused = nullptr);
     void DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height, bool clear = false);
+private:
+    ImGuiID m_dockspace_id      = 0;
+    bool    m_docks_initialized = false;
 };
 

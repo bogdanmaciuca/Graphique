@@ -1,6 +1,7 @@
 #include "helpers.hpp"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "log.hpp"
 #include "util.hpp"
 
@@ -820,7 +821,10 @@ ImGuiHelper::ImGuiHelper() {
         .ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(g_device, g_window)
     };
     ImGui_ImplSDLGPU3_Init(&init_info);
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    m_dockspace_id = ImHashStr("VoxelinoDockSpace");
 }
 
 ImGuiHelper::~ImGuiHelper() {
@@ -867,8 +871,25 @@ void ImGuiHelper::DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_G
 void ImGuiHelper::ControlPanelAndScene(GPUTextureEx& scene_texture, std::function<void()> control_panel, bool* scene_is_focused) {
     NewFrame();
 
+    if (!m_docks_initialized) {
+        ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::DockBuilderRemoveNode(m_dockspace_id);
+        ImGui::DockBuilderAddNode(m_dockspace_id, ImGuiDockNodeFlags_DockSpace);
+        ImGui::DockBuilderSetNodeSize(m_dockspace_id, viewport->WorkSize);
+
+        ImGuiID central_id = m_dockspace_id;
+        ImGuiID left_id = ImGui::DockBuilderSplitNode(
+            central_id, ImGuiDir_Left, 0.25f, nullptr, &central_id);
+
+        ImGui::DockBuilderDockWindow("Control Panel", left_id);
+        ImGui::DockBuilderDockWindow("Simulation", central_id);
+        ImGui::DockBuilderFinish(m_dockspace_id);
+
+        m_docks_initialized = true;
+    }
+
     ImGui::DockSpaceOverViewport(
-        0,
+        m_dockspace_id,
         ImGui::GetMainViewport(),
         ImGuiDockNodeFlags_PassthruCentralNode
     );
