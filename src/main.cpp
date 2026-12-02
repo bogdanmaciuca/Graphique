@@ -62,7 +62,7 @@ int main() {
         .target_info = {
             .color_target_descriptions = &swapchain_color_target,
             .num_color_targets = 1,
-            .depth_stencil_format = depth_texture.GetCreateInfo().format,
+            .depth_stencil_format = depth_texture.GetFormat(),
             .has_depth_stencil_target = true,
         },
     }).value();
@@ -100,11 +100,11 @@ int main() {
             imgui.ControlPanelAndScene(scene_texture, [&]() {
                 ImGui::Text("Hello boi");
             }, &scene_is_focused);
-            depth_texture.Resize(scene_texture.GetCreateInfo().width, scene_texture.GetCreateInfo().height);
+            depth_texture.Resize(scene_texture.GetWidth(), scene_texture.GetHeight());
 
             // Push uniforms
             auto scene_info = scene_texture.GetCreateInfo();
-            float aspect = (float)scene_info.width / (float)scene_info.height;
+            float aspect = (float)scene_texture.GetWidth() / scene_texture.GetHeight();
             mat4 view_proj = glm::perspective(glm::radians(45.0f), aspect, 0.001f, 100.0f) * camera.GetViewMatrix();
             SDL_PushGPUVertexUniformData(command_buffer, 0, &view_proj, sizeof(view_proj));
 

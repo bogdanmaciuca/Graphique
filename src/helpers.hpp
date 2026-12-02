@@ -19,6 +19,9 @@ struct ResourceDeleter {
     void operator()(SDL_GPUComputePipeline* ptr) const {
         SDL_ReleaseGPUComputePipeline(device, ptr);
     }
+    void operator()(SDL_GPUFence* ptr) const {
+        SDL_ReleaseGPUFence(device, ptr);
+    }
     void operator()(SDL_GPUGraphicsPipeline* ptr) const {
         SDL_ReleaseGPUGraphicsPipeline(device, ptr);
     }
@@ -40,6 +43,7 @@ using Window              = std::unique_ptr<SDL_Window, ResourceDeleter>;
 using GPUDevice           = std::unique_ptr<SDL_GPUDevice, ResourceDeleter>;
 using GPUBuffer           = std::unique_ptr<SDL_GPUBuffer, ResourceDeleter>;
 using GPUComputePipeline  = std::unique_ptr<SDL_GPUComputePipeline, ResourceDeleter>;
+using GPUFence            = std::unique_ptr<SDL_GPUFence, ResourceDeleter>;
 using GPUGraphicsPipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, ResourceDeleter>;
 using GPUShader           = std::unique_ptr<SDL_GPUShader, ResourceDeleter>;
 using GPUTexture          = std::unique_ptr<SDL_GPUTexture, ResourceDeleter>;
@@ -84,6 +88,12 @@ std::optional<GPUShader> CreateGPUShaderVertex(SDL_GPUDevice* device, const std:
 std::optional<GPUTexture> CreateGPUTexture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo& create_info);
 std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(SDL_GPUDevice* device, const SDL_GPUTransferBufferCreateInfo& create_info);
 std::optional<Window> CreateWindow(const std::string& title, int w, int h);
+
+//
+// Other helper functions
+//
+GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command_buffer);
+void SubmitGPUCommandBufferAndWait(SDL_GPUDevice* fence, SDL_GPUCommandBuffer* command_buffer);
 
 template<typename T>
 struct GPUResourceEx {
@@ -162,6 +172,10 @@ struct GPUTextureEx : GPUResourceEx<GPUTexture> {
     // erased.
     bool Resize(u32 width, u32 height, u32 depth = 1);
     auto GetCreateInfo() const { return m_create_info; }
+    auto GetWidth() const { return m_create_info.width; }
+    auto GetHeight() const { return m_create_info.height; }
+    auto GetDepth() const { return m_create_info.layer_count_or_depth; }
+    auto GetFormat() const { return m_create_info.format; }
 private:
     bool Recreate(u32 width, u32 height, u32 depth);
 

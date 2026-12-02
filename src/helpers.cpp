@@ -432,6 +432,17 @@ std::optional<GPUSampler> CreateGPUSampler(SDL_GPUDevice* device, const SDL_GPUS
     return GPUSampler(sampler, ResourceDeleter{ device });
 }
 
+GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command_buffer) {
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
+    return GPUFence(fence, ResourceDeleter{ device });
+}
+
+void SubmitGPUCommandBufferAndWait(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command_buffer) {
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
+    SDL_WaitForGPUFences(device, true, &fence, 1);
+    SDL_ReleaseGPUFence(device, fence);
+}
+
 std::optional<GPUComputePipelineEx> GPUComputePipelineEx::Create(
     SDL_GPUDevice* device,
     const std::string& path,
@@ -853,7 +864,7 @@ void ImGuiHelper::ControlPanelAndScene(GPUTextureEx& scene_texture, std::functio
     scene_texture.Resize(available_scene_region.x, available_scene_region.y);
     ImGui::Image(
         (ImTextureID)scene_texture.Get(),
-        ImVec2(scene_texture.GetCreateInfo().width, scene_texture.GetCreateInfo().height)
+        ImVec2(scene_texture.GetWidth(), scene_texture.GetHeight())
     );
 
     ImGui::End();
