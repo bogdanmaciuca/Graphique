@@ -824,6 +824,7 @@ ImGuiHelper::ImGuiHelper() {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    m_dockspace_id = ImHashStr("VoxelinoDockSpace");
 }
 
 ImGuiHelper::~ImGuiHelper() {
@@ -850,7 +851,7 @@ void ImGuiHelper::DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_G
         int fb_w = (int)(draw_data->DisplaySize.x * draw_data->FramebufferScale.x + 0.5f);
         int fb_h = (int)(draw_data->DisplaySize.y * draw_data->FramebufferScale.y + 0.5f);
         if (fb_w > (int)width || fb_h > (int)height) {
-            return; // Swapchain is smaller than the ImGui framebuffer this frame (resize transient)
+            return; // swapchain is smaller than the ImGui framebuffer this frame (resize transient)
         }
     }
 
@@ -868,13 +869,15 @@ void ImGuiHelper::DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_G
     SDL_EndGPURenderPass(render_pass);
 }
 
-ControlPanelAndScene::ControlPanelAndScene(GPUTextureEx& scene_texture) :
-    m_scene_texture(scene_texture),
-    m_dockspace_id(ImHashStr("DockSpace"))
-{ }
+void ImGuiHelper::ControlPanelAndScene(
+    GPUTextureEx& scene_texture,
+    std::function<void()> control_panel,
+    bool* scene_is_focused,
+    std::function<void(const ImVec2& image_pos, const ImVec2& image_size)> scene_overlay
+) {
+    NewFrame();
 
-void ControlPanelAndScene::BeginControlPanel() {
-    static auto do_once = std::invoke([this]() {
+    if (!m_docks_initialized) {
         ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImGui::DockBuilderRemoveNode(m_dockspace_id);
         ImGui::DockBuilderAddNode(m_dockspace_id, ImGuiDockNodeFlags_DockSpace);
@@ -888,8 +891,8 @@ void ControlPanelAndScene::BeginControlPanel() {
         ImGui::DockBuilderDockWindow("Simulation", central_id);
         ImGui::DockBuilderFinish(m_dockspace_id);
 
-        return 0;
-    });
+        m_docks_initialized = true;
+    }
 
     ImGui::DockSpaceOverViewport(
         m_dockspace_id,
@@ -898,29 +901,32 @@ void ControlPanelAndScene::BeginControlPanel() {
     );
 
     ImGui::Begin("Control Panel", nullptr, 0);
-}
-
-void ControlPanelAndScene::EndControlPanel() {
+    control_panel();
     ImGui::End();
-}
 
-void ControlPanelAndScene::BeginScene() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("Simulation", nullptr, 0);
 
-    m_scene_is_focused = ImGui::IsWindowHovered();
-    m_scene_pos = ImGui::GetCursorScreenPos();
-    m_scene_size = ImGui::GetContentRegionAvail();
+    if (scene_is_focused) {
+        *scene_is_focused = ImGui::IsWindowHovered();
+    }
 
-    m_scene_texture.Resize(m_scene_size.x, m_scene_size.y);
+    auto available_scene_region = ImGui::GetContentRegionAvail();
+    const ImVec2 image_pos = ImGui::GetCursorScreenPos();
+    scene_texture.Resize(available_scene_region.x, available_scene_region.y);
     ImGui::Image(
-        (ImTextureID)m_scene_texture.Get(),
-        ImVec2(m_scene_texture.GetWidth(), m_scene_texture.GetHeight())
+        (ImTextureID)scene_texture.Get(),
+        ImVec2(scene_texture.GetWidth(), scene_texture.GetHeight())
     );
+
+    if (scene_overlay) {
+        scene_overlay(image_pos, available_scene_region);
+    }
+
+    ImGui::End();
+
+    ImGui::PopStyleVar(2);
+    EndFrame();
 }
 
-void ControlPanelAndScene::EndScene() {
-    ImGui::End();
-    ImGui::PopStyleVar(2);
-}

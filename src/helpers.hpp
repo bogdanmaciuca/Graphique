@@ -218,37 +218,15 @@ struct ImGuiHelper {
 
     void NewFrame();
     void EndFrame();
+    void ControlPanelAndScene(
+        GPUTextureEx& scene_texture,
+        std::function<void()> control_panel,
+        bool* scene_is_focused = nullptr,
+        std::function<void(const ImVec2& image_pos, const ImVec2& image_size)> scene_overlay = nullptr
+    );
     void DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height, bool clear = false);
 private:
-};
-
-//
-// Helper for creating vertical split screen of ImGui control panel and
-// rendered scene
-//
-struct ControlPanelAndScene {
-    ControlPanelAndScene(GPUTextureEx& scene_texture);
-    ~ControlPanelAndScene() = default;
-    ControlPanelAndScene(const ControlPanelAndScene&) = delete;
-    ControlPanelAndScene& operator=(const ControlPanelAndScene&) = delete;
-    ControlPanelAndScene(ControlPanelAndScene&&) = delete;
-    ControlPanelAndScene& operator=(ControlPanelAndScene&&) = delete;
-
-    void BeginControlPanel();
-    void EndControlPanel();
-
-    void BeginScene();
-    void EndScene();
-
-    auto SceneIsFocused() { return m_scene_is_focused; }
-    auto GetScenePos() { return m_scene_pos; };
-    auto GetSceneSize() { return m_scene_size; };
-private:
-    GPUTextureEx& m_scene_texture;
-
-    ImGuiID m_dockspace_id     = 0;
-    bool    m_scene_is_focused = false;
-    ImVec2  m_scene_pos;
-    ImVec2  m_scene_size;
+    ImGuiID m_dockspace_id      = 0;
+    bool    m_docks_initialized = false;
 };
 
