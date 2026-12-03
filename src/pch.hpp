@@ -12,6 +12,7 @@
 #include <optional>
 #include <source_location>
 #include <span>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 

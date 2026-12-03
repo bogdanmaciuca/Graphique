@@ -69,6 +69,7 @@ struct ReflectionData {
     u32 threadcount_y                  = 0;
     u32 threadcount_z                  = 0;
     std::vector<SDL_GPUVertexAttribute> vertex_attributes;
+    std::unordered_map<std::string, u32> uniform_bindings;
 };
 
 using ShaderDefine       = std::pair<std::string, std::string>;
@@ -98,6 +99,7 @@ std::optional<Window> CreateWindow(const std::string& title, int w, int h);
 //
 GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUCommandBuffer* command_buffer);
 void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer);
+SDL_GPURenderPass* BeginGPURenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, bool clear = true);
 
 enum BlendStateConfig {
     BSC_NONE,
@@ -132,8 +134,16 @@ struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
         std::span<const SDL_GPUStorageBufferReadWriteBinding> buffers);
     bool SetDefines(ShaderDefineVector defines, bool rebuild = true);
     void DispatchAsPass(SDL_GPUCommandBuffer* command_buffer, u32 work_x, u32 work_y, u32 work_z) const;
+
+    void PushUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const void* ptr, size_t size) const;
+    template<typename T>
+    void PushUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const T& value) const {
+        PushUniform(command_buffer, name, &value, sizeof(T));
+    }
 private:
     bool RebuildPipeline();
+
+    std::unordered_map<std::string, u32> uniform_bindings;
 
     std::string                     m_path;
     std::filesystem::file_time_type m_last_write_time;
@@ -158,8 +168,23 @@ struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
     );
 
     bool ReloadIfModified();
+
+    void PushVSUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const void* ptr, size_t size) const;
+    template<typename T>
+    void PushVSUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const T& value) const {
+        PushVSUniform(command_buffer, name, &value, sizeof(T));
+    }
+
+    void PushFSUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const void* ptr, size_t size) const;
+    template<typename T>
+    void PushFSUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const T& value) const {
+        PushFSUniform(command_buffer, name, &value, sizeof(T));
+    }
 private:
     bool RebuildPipeline();
+
+    std::unordered_map<std::string, u32> uniform_bindings_vs;
+    std::unordered_map<std::string, u32> uniform_bindings_fs;
 
     std::string m_path;
     SDL_GPUGraphicsPipelineCreateInfo m_create_info;

@@ -4,7 +4,7 @@
 
 #define HALF_EXTENT 50.0f
 
-layout(set = 1, binding = 0) uniform UBO {
+layout(set = 1, binding = 0) uniform Camera {
     mat4 view_proj;
     vec3 cam_pos;
 };

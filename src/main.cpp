@@ -31,8 +31,9 @@ int main() {
 
     MainLoop({
         .on_event = [&](const SDL_Event& event) -> bool {
-            if (event.type == SDL_EVENT_MOUSE_WHEEL) {
-                // Zoom
+            if (event.type == SDL_EVENT_MOUSE_WHEEL && control_panel_and_scene.SceneIsFocused()) {
+                renderer.ModifyFOV(-event.wheel.y);
+                return true;
             }
             return false;
         },
@@ -69,7 +70,7 @@ int main() {
             imgui.NewFrame();
 
             control_panel_and_scene.BeginControlPanel();
-            ImGui::Text("Hello boi");
+            renderer.ImGuiSection();
             control_panel_and_scene.EndControlPanel();
 
             control_panel_and_scene.BeginScene();

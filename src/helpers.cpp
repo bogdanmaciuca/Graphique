@@ -126,9 +126,21 @@ std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code) {
                 }
                 break;
             case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-            case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+            case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC: {
                 data.num_uniform_buffers += binding.count;
+
+                std::string name;
+                if (binding.name != nullptr && binding.name[0] != '\0') {
+                    name = binding.name;
+                } else if (binding.type_description != nullptr && binding.type_description->type_name != nullptr) {
+                    name = binding.type_description->type_name;
+                }
+
+                if (!name.empty()) {
+                    data.uniform_bindings[name] = binding.binding;
+                }
                 break;
+            }
             default:
                 break;
         }
@@ -460,6 +472,21 @@ void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer) {
     SDL_ReleaseGPUFence(g_device, fence);
 }
 
+SDL_GPURenderPass* BeginGPURenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, bool clear) {
+    SDL_GPUColorTargetInfo color_target = {
+        .texture     = texture,
+        .clear_color = SDL_FColor{0.2, 0.3, 0.4, 1.0},
+        .load_op     = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+        .cycle       = true,
+    };
+    auto render_pass = SDL_BeginGPURenderPass(command_buffer, &color_target, 1, nullptr);
+    if (render_pass == nullptr) {
+        LogError("Could not begin render pass: {}", SDL_GetError());
+    }
+
+    return render_pass;
+}
+
 SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config) {
     switch (config) {
         case BSC_NONE:
@@ -553,6 +580,20 @@ void GPUComputePipelineEx::DispatchAsPass(
     SDL_EndGPUComputePass(compute_pass);
 }
 
+void GPUComputePipelineEx::PushUniform(
+    SDL_GPUCommandBuffer* command_buffer,
+    const std::string& name,
+    const void* ptr,
+    size_t size
+) const {
+    auto it = uniform_bindings.find(name);
+    if (it == uniform_bindings.end()) {
+        LogError("Unknown compute uniform '{}'", name);
+        return;
+    }
+    SDL_PushGPUComputeUniformData(command_buffer, it->second, ptr, static_cast<Uint32>(size));
+}
+
 bool GPUComputePipelineEx::RebuildPipeline() {
     ReflectionData reflection{};
     std::optional<GPUComputePipeline> new_pipeline = CreateGPUComputePipeline(
@@ -563,6 +604,8 @@ bool GPUComputePipelineEx::RebuildPipeline() {
     }
 
     Set(std::move(*new_pipeline));
+
+    uniform_bindings = reflection.uniform_bindings;
 
     m_thread_count_x = reflection.threadcount_x;
     m_thread_count_y = reflection.threadcount_y;
@@ -604,12 +647,13 @@ std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
 
 bool GPUGraphicsPipelineEx::RebuildPipeline() {
     ReflectionData vs_refl{};
+    ReflectionData fs_refl{};
     std::optional<GPUShader> vs = CreateGPUShaderVertex(m_path, &vs_refl);
     if (!vs) {
         return false;
     }
 
-    std::optional<GPUShader> fs = CreateGPUShaderFragment(m_path);
+    std::optional<GPUShader> fs = CreateGPUShaderFragment(m_path, &fs_refl);
     if (!fs) {
         return false;
     }
@@ -657,7 +701,38 @@ bool GPUGraphicsPipelineEx::RebuildPipeline() {
     m_create_info.vertex_input_state.vertex_attributes = nullptr;
     Set(std::move(*new_pipeline));
 
+    uniform_bindings_vs = vs_refl.uniform_bindings;
+    uniform_bindings_fs = fs_refl.uniform_bindings;
+
     return true;
+}
+
+void GPUGraphicsPipelineEx::PushVSUniform(
+    SDL_GPUCommandBuffer* command_buffer,
+    const std::string& name,
+    const void* ptr,
+    size_t size
+) const {
+    auto it = uniform_bindings_vs.find(name);
+    if (it == uniform_bindings_vs.end()) {
+        LogError("Unknown vertex uniform '{}'", name);
+        return;
+    }
+    SDL_PushGPUVertexUniformData(command_buffer, it->second, ptr, static_cast<Uint32>(size));
+}
+
+void GPUGraphicsPipelineEx::PushFSUniform(
+    SDL_GPUCommandBuffer* command_buffer,
+    const std::string& name,
+    const void* ptr,
+    size_t size
+) const {
+    auto it = uniform_bindings_fs.find(name);
+    if (it == uniform_bindings_fs.end()) {
+        LogError("Unknown fragment uniform '{}'", name);
+        return;
+    }
+    SDL_PushGPUFragmentUniformData(command_buffer, it->second, ptr, static_cast<Uint32>(size));
 }
 
 bool GPUGraphicsPipelineEx::ReloadIfModified() {
@@ -859,14 +934,7 @@ void ImGuiHelper::DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_G
 
     ImGui_ImplSDLGPU3_PrepareDrawData(ImGui::GetDrawData(), command_buffer);
 
-    SDL_GPUColorTargetInfo color_target = {
-        .texture     = texture,
-        .load_op     = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
-        .store_op    = SDL_GPU_STOREOP_STORE,
-    };
-
-    SDL_GPURenderPass* render_pass = SDL_BeginGPURenderPass(
-        command_buffer, &color_target, 1, nullptr);
+    auto render_pass = BeginGPURenderPass(command_buffer, texture, clear);
     ImGui_ImplSDLGPU3_RenderDrawData(ImGui::GetDrawData(), command_buffer, render_pass);
     SDL_EndGPURenderPass(render_pass);
 }

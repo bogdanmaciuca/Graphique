@@ -5,10 +5,8 @@ struct LogString {
     std::source_location loc;
 
     template<typename T>
-    LogString(const T& fmt) :
-        fmt(fmt),
-        loc(std::source_location::current())
-    {}
+    LogString(const T& fmt, std::source_location loc = std::source_location::current()) :
+        fmt(fmt), loc(loc) {}
 };
 
 template<typename... Args>
