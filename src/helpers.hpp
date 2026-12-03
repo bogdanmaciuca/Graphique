@@ -99,7 +99,12 @@ std::optional<Window> CreateWindow(const std::string& title, int w, int h);
 //
 GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUCommandBuffer* command_buffer);
 void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer);
-SDL_GPURenderPass* BeginGPURenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, bool clear = true);
+SDL_GPURenderPass* BeginGPURenderPass(
+    SDL_GPUCommandBuffer* command_buffer,
+    SDL_GPUTexture* texture,
+    bool clear = true,
+    SDL_GPUTexture* depth_texture = nullptr
+);
 
 enum BlendStateConfig {
     BSC_NONE,

@@ -18,7 +18,7 @@ private:
     float                 m_fov_min = 20.0f; // Degrees
     float                 m_fov_max = 90.0f; // Degrees
 
-    float                 m_near = 0.0001f;
+    float                 m_near = 0.01f;
     float                 m_far  = 100.0f;
 
     GPUTextureEx          m_depth_texture;
@@ -32,6 +32,7 @@ private:
     struct RaymarchFSUniform {
         mat4 inv_proj;
         mat4 inv_view;
+        mat4 view_proj;
     };
     GPUGraphicsPipelineEx m_raymarch_pipeline;
     GPUBuffer             m_shapes_ssbo;

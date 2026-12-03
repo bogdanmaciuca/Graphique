@@ -40,7 +40,6 @@ void main() {
 #define LINE_FADE_FAR        35.0f
 #define POINT_FADE_NEAR      1.0f
 #define POINT_FADE_FAR       5.0f
-#define ALPHA_EPSILON        0.004f
 #define MIN_DERIVATIVE       1e-5f
 
 layout(location = 0) in vec3 v_cam_pos;
@@ -87,11 +86,9 @@ void main() {
     const vec3 point_color = vec3(0.88, 0.92, 1.00);
 
     float alpha = max(lines * 0.65, points * 0.90);
-    if (alpha < ALPHA_EPSILON) discard;
 
     vec3 color = mix(line_color, point_color, clamp(points, 0.0, 1.0));
     frag_color = vec4(color, alpha);
 }
 
 #endif
-

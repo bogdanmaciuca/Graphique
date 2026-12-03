@@ -472,14 +472,31 @@ void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer) {
     SDL_ReleaseGPUFence(g_device, fence);
 }
 
-SDL_GPURenderPass* BeginGPURenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, bool clear) {
+SDL_GPURenderPass* BeginGPURenderPass(
+    SDL_GPUCommandBuffer* command_buffer,
+    SDL_GPUTexture* texture,
+    bool clear,
+    SDL_GPUTexture* depth_texture
+) {
     SDL_GPUColorTargetInfo color_target = {
         .texture     = texture,
         .clear_color = SDL_FColor{0.2, 0.3, 0.4, 1.0},
         .load_op     = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
         .cycle       = true,
     };
-    auto render_pass = SDL_BeginGPURenderPass(command_buffer, &color_target, 1, nullptr);
+
+    SDL_GPUDepthStencilTargetInfo depth_target = {
+        .texture          = depth_texture,
+        .clear_depth      = 1.0f,
+        .load_op          = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+        .store_op         = SDL_GPU_STOREOP_STORE,
+        .stencil_load_op  = SDL_GPU_LOADOP_DONT_CARE,
+        .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
+        .cycle            = clear,
+    };
+
+    auto render_pass = SDL_BeginGPURenderPass(
+        command_buffer, &color_target, 1, depth_texture ? &depth_target : nullptr);
     if (render_pass == nullptr) {
         LogError("Could not begin render pass: {}", SDL_GetError());
     }
