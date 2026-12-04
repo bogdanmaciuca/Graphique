@@ -10,6 +10,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <source_location>
 #include <span>
 #include <unordered_map>
@@ -25,12 +26,12 @@
 
 #include "ImGuizmo.h"
 
-#define GLM_ENABLE_EXPERIMENTAL
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"
 #include "glslang/SPIRV/GlslangToSpv.h"
 #include "spirv_reflect.h"
 
+#define GLM_ENABLE_EXPERIMENTAL
 #include "glm/glm.hpp"
 #include "glm/gtc/matrix_transform.hpp"
 #include "glm/gtc/type_ptr.hpp"

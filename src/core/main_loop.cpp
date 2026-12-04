@@ -1,7 +1,7 @@
 #include "main_loop.hpp"
 
-#include "helpers.hpp"
-#include "log.hpp"
+#include "core/helpers.hpp"
+#include "core/log.hpp"
 
 void MainLoop(const MainLoopCallbacks& callbacks) {
     bool  running      = true;

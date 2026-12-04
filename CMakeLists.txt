@@ -102,7 +102,10 @@ target_include_directories(imguizmo PUBLIC
 )
 target_link_libraries(imguizmo PUBLIC imgui)
 
+# Voxelino
 add_executable(${PROJECT_NAME} ${SRCS})
+
+target_include_directories(${PROJECT_NAME} PRIVATE src)
 
 target_precompile_headers(${PROJECT_NAME} PUBLIC src/pch.hpp)
 

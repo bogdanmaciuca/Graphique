@@ -1,6 +1,7 @@
 #include "model_loader.hpp"
 
-#include "log.hpp"
+#include "core/helpers.hpp"
+#include "core/log.hpp"
 
 ModelLoader::ModelLoader() {
     m_transfer_buffer = GPUTransferBufferEx::Create({
