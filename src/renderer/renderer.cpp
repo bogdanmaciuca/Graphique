@@ -181,9 +181,9 @@ void Renderer::ImGuiSection() {
         });
         SUBSECTION("Grid", 0, {
             ImGui::ColorEdit4("Line color", &m_grid_settings.line_color.x);
-            ImGui::DragFloat("Line width", &m_grid_settings.line_width);
+            ImGui::DragFloat("Line width", &m_grid_settings.line_width, 0.1f, 0.01f, 4.0f);
             ImGui::DragFloat("Line fade near", &m_grid_settings.line_fade_near, 0.01f, 0.0f, 1.0f);
-            ImGui::DragFloat("Line fade far", &m_grid_settings.line_fade_far, 0.01f, 0.1f, 6.4f);
+            ImGui::DragFloat("Line fade far", &m_grid_settings.line_fade_far, 0.01f, 0.1f, 12.8f);
 
             ImGui::ColorEdit4("Point color", &m_grid_settings.point_color.x);
             ImGui::DragFloat("Point radius", &m_grid_settings.point_radius, 0.01f, 1.0f, 8.0f);
