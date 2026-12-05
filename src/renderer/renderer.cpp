@@ -4,6 +4,13 @@
 #include "core/helpers.hpp"
 #include "core/log.hpp"
 
+namespace {
+
+constexpr u32 VOXEL_VERTEX_CAPACITY = MESH_CELL_COUNT * sizeof(Mesher::Vertex);
+constexpr u32 VOXEL_INDEX_CAPACITY  = 18 * MESH_CELL_COUNT * sizeof(u32);
+
+} // namespace
+
 Renderer::Renderer(SDL_GPUTextureFormat render_target_format) {
     m_voxel_transfer_buffer = GPUTransferBufferEx::Create({
         .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
@@ -82,26 +89,36 @@ bool Renderer::UploadVoxelMesh(
         return false;
     }
 
-    auto vertex_buffer = CreateGPUBuffer({
-        .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
-        .size  = static_cast<u32>(vertices.size() * sizeof(Mesher::Vertex)),
-    });
-    if (!vertex_buffer) {
-        LogError("Could not create voxel mesh vertex buffer");
-        return false;
+    const u32 vertex_bytes = static_cast<u32>(vertices.size() * sizeof(Mesher::Vertex));
+    const u32 index_bytes  = static_cast<u32>(indices.size() * sizeof(u32));
+
+    if (!m_voxel_vertex_buffer || vertex_bytes > m_voxel_vertex_capacity) {
+        const u32 capacity = std::max(vertex_bytes, VOXEL_VERTEX_CAPACITY);
+        auto vertex_buffer = CreateGPUBuffer({
+            .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
+            .size  = capacity,
+        });
+        if (!vertex_buffer) {
+            LogError("Could not create voxel mesh vertex buffer");
+            return false;
+        }
+        m_voxel_vertex_buffer   = std::move(vertex_buffer.value());
+        m_voxel_vertex_capacity = capacity;
     }
 
-    auto index_buffer = CreateGPUBuffer({
-        .usage = SDL_GPU_BUFFERUSAGE_INDEX,
-        .size  = static_cast<u32>(indices.size() * sizeof(u32)),
-    });
-    if (!index_buffer) {
-        LogError("Could not create voxel mesh index buffer");
-        return false;
+    if (!m_voxel_index_buffer || index_bytes > m_voxel_index_capacity) {
+        const u32 capacity = std::max(index_bytes, VOXEL_INDEX_CAPACITY);
+        auto index_buffer = CreateGPUBuffer({
+            .usage = SDL_GPU_BUFFERUSAGE_INDEX,
+            .size  = capacity,
+        });
+        if (!index_buffer) {
+            LogError("Could not create voxel mesh index buffer");
+            return false;
+        }
+        m_voxel_index_buffer   = std::move(index_buffer.value());
+        m_voxel_index_capacity = capacity;
     }
-
-    m_voxel_vertex_buffer = std::move(vertex_buffer.value());
-    m_voxel_index_buffer  = std::move(index_buffer.value());
 
     m_voxel_transfer_buffer.CopyAndUpload(
         command_buffer,
@@ -131,17 +148,49 @@ void Renderer::ModifyFOV(float delta) {
     m_fov += delta;
 }
 
+mat4 Renderer::GetViewMatrix() const {
+    return m_camera.GetViewMatrix();
+}
+
+mat4 Renderer::GetProjectionMatrix(u32 width, u32 height) const {
+    return glm::perspective(glm::radians(m_fov), static_cast<f32>(width) / height, m_near, m_far);
+}
+
 void Renderer::ImGuiSection() {
-    if (ImGui::CollapsingHeader("Renderer")) {
-        ImGui::SliderFloat("FOV", &m_fov, m_fov_min, m_fov_max, "%.0f");
-        m_fov = glm::clamp(m_fov, m_fov_min, m_fov_max);
+    ImGuiTreeNodeFlags flags =
+        ImGuiTreeNodeFlags_Framed |
+        ImGuiTreeNodeFlags_SpanFullWidth;
 
-        ImGui::InputFloat("FOV min", &m_fov_min, 0.0f, 0.0f, "%.0f");
-        m_fov_min = glm::clamp(m_fov_min, 10.0f, 70.0f);
+#define SUBSECTION(title, add_flags, body)                   \
+    do {                                                     \
+        if (ImGui::TreeNodeEx((title), flags | (add_flags))) { \
+            body                                             \
+            ImGui::TreePop();                                \
+        }                                                    \
+    } while (0)
 
-        ImGui::InputFloat("FOV max", &m_fov_max, 0.0f, 0.0f, "%.0f");
-        m_fov_max = glm::clamp(m_fov_max, 70.0f, 120.0f);
-    }
+    SUBSECTION("Renderer", 0, {
+        SUBSECTION("FOV", 0, {
+            ImGui::DragFloat("FOV###FOV_Slider", &m_fov, 1.0f, m_fov_min, m_fov_max, "%.0f");
+
+            ImGui::InputFloat("FOV min", &m_fov_min, 0.0f, 0.0f, "%.0f");
+            m_fov_min = glm::clamp(m_fov_min, 10.0f, 70.0f);
+
+            ImGui::InputFloat("FOV max", &m_fov_max, 0.0f, 0.0f, "%.0f");
+            m_fov_max = glm::clamp(m_fov_max, 70.0f, 120.0f);
+        });
+        SUBSECTION("Grid", 0, {
+            ImGui::ColorEdit4("Line color", &m_grid_settings.line_color.x);
+            ImGui::DragFloat("Line width", &m_grid_settings.line_width);
+            ImGui::DragFloat("Line fade near", &m_grid_settings.line_fade_near, 0.01f, 0.0f, 1.0f);
+            ImGui::DragFloat("Line fade far", &m_grid_settings.line_fade_far, 0.01f, 0.1f, 6.4f);
+
+            ImGui::ColorEdit4("Point color", &m_grid_settings.point_color.x);
+            ImGui::DragFloat("Point radius", &m_grid_settings.point_radius, 0.01f, 1.0f, 8.0f);
+            ImGui::DragFloat("Point fade near", &m_grid_settings.point_fade_near, 0.01f, 0.0f, 1.0f);
+            ImGui::DragFloat("Point fade far", &m_grid_settings.point_fade_far, 0.01f, 0.1f, 6.4f);
+        });
+    });
 }
 
 void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height) {
@@ -191,8 +240,13 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         SDL_DrawGPUIndexedPrimitives(render_pass, m_voxel_index_count, 1, 0, 0, 0);
     }
 
-    GridVSUniform grid_uniform = { .view_proj = projection * view, .cam_pos = m_camera.GetPosition() };
-    m_grid_pipeline.PushVSUniform(command_buffer, "Camera", grid_uniform);
+    m_grid_pipeline.PushFSUniform(command_buffer, "Camera", GridFSCamera{
+        .inv_view_proj = glm::inverse(projection * view),
+        .view_proj     = projection * view,
+        .camera_pos    = m_camera.GetPosition(),
+        .resolution    = vec2(width, height)
+    });
+    m_grid_pipeline.PushFSUniform(command_buffer, "Settings", m_grid_settings);
     SDL_BindGPUGraphicsPipeline(render_pass, m_grid_pipeline.Get());
     SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
 

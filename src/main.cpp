@@ -13,27 +13,49 @@ constexpr int WND_H = 800;
 
 namespace {
 
-Brick MakeFourSpheresBrick() {
-    constexpr f32 radius        = 3.5f;
-    constexpr f32 density_scale = 32.0f;
-    const std::array<vec3, 4> centers = {
-        vec3(9.5f, 9.5f, 9.5f),
-        vec3(9.5f, 5.5f, 5.5f),
-        vec3(5.5f, 9.5f, 5.5f),
-        vec3(5.5f, 5.5f, 9.5f),
-    };
+constexpr f32 DEFAULT_SPHERE_RADIUS = 3.5f;
+constexpr f32 DENSITY_SCALE         = 32.0f;
+constexpr f32 BRICK_CENTER          = (BRICK_SIZE - 1) * 0.5f;
 
+struct Sphere {
+    vec3 center;
+    f32  radius;
+};
+
+using Spheres = std::array<Sphere, 4>;
+
+Spheres DefaultSpheres() {
+    return {{
+        { vec3(9.5f, 9.5f, 9.5f), DEFAULT_SPHERE_RADIUS },
+        { vec3(9.5f, 5.5f, 5.5f), DEFAULT_SPHERE_RADIUS },
+        { vec3(5.5f, 9.5f, 5.5f), DEFAULT_SPHERE_RADIUS },
+        { vec3(5.5f, 5.5f, 9.5f), DEFAULT_SPHERE_RADIUS },
+    }};
+}
+
+vec3 VoxelToWorld(const vec3& p) {
+    return (p - vec3(BRICK_CENTER)) * VOXEL_WORLD_SIZE;
+}
+
+vec3 WorldToVoxel(const vec3& p) {
+    return p / VOXEL_WORLD_SIZE + vec3(BRICK_CENTER);
+}
+
+Brick MakeSpheresBrick(const Spheres& spheres) {
     Brick brick{};
     for (i32 z = 0; z < BRICK_SIZE; z++) {
         for (i32 y = 0; y < BRICK_SIZE; y++) {
             for (i32 x = 0; x < BRICK_SIZE; x++) {
                 const vec3 p(x, y, z);
                 f32 density = -1e9f;
-                for (const vec3& center : centers) {
-                    density = std::max(density, radius - glm::length(p - center));
+                for (const Sphere& sphere : spheres) {
+                    density = std::max(
+                        density,
+                        sphere.radius - glm::length(p - sphere.center)
+                    );
                 }
 
-                const i32 value = static_cast<i32>(std::lround(density * density_scale));
+                const i32 value = static_cast<i32>(std::lround(density * DENSITY_SCALE));
                 brick.density[z * BRICK_SIZE * BRICK_SIZE + y * BRICK_SIZE + x] =
                     static_cast<i8>(std::clamp(value, -127, 127));
             }
@@ -41,6 +63,63 @@ Brick MakeFourSpheresBrick() {
     }
 
     return brick;
+}
+
+bool SpheresImGuiSection(Spheres& spheres) {
+    bool changed = false;
+
+    if (ImGui::CollapsingHeader("Spheres", ImGuiTreeNodeFlags_DefaultOpen)) {
+        for (i32 i = 0; i < static_cast<i32>(spheres.size()); i++) {
+            ImGui::PushID(i);
+            ImGui::Text("Sphere %d", i + 1);
+
+            changed |= ImGui::DragFloat3(
+                "Center",
+                glm::value_ptr(spheres[i].center),
+                0.05f
+            );
+            changed |= ImGui::DragFloat(
+                "Radius",
+                &spheres[i].radius,
+                0.05f,
+                0.1f,
+                8.0f
+            );
+
+            ImGui::PopID();
+        }
+
+        if (ImGui::Button("Reset spheres")) {
+            spheres = DefaultSpheres();
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
+bool DrawSphereGizmos(Spheres& spheres, const mat4& view, const mat4& projection) {
+    bool changed = false;
+
+    for (i32 i = 0; i < static_cast<i32>(spheres.size()); i++) {
+        ImGuizmo::PushID(i);
+
+        mat4 gizmo = glm::translate(mat4(1.0f), VoxelToWorld(spheres[i].center));
+        if (ImGuizmo::Manipulate(
+            glm::value_ptr(view),
+            glm::value_ptr(projection),
+            ImGuizmo::TRANSLATE,
+            ImGuizmo::WORLD,
+            glm::value_ptr(gizmo)
+        )) {
+            spheres[i].center = WorldToVoxel(vec3(gizmo[3]));
+            changed = true;
+        }
+
+        ImGuizmo::PopID();
+    }
+
+    return changed;
 }
 
 void BenchmarkMesher(const Brick& brick, Mesher& mesher) {
@@ -69,9 +148,11 @@ int main() {
     GPUContext context("Voxelino", WND_W, WND_H);
     ImGuiHelper imgui;
 
-    Brick brick = MakeFourSpheresBrick();
+    Spheres spheres = DefaultSpheres();
+    Brick brick = MakeSpheresBrick(spheres);
     Mesher mesher;
     BenchmarkMesher(brick, mesher);
+    bool spheres_dirty = false;
 
     const bool* keys = SDL_GetKeyboardState(nullptr);
 
@@ -110,7 +191,9 @@ int main() {
             u32 swapchain_width,
             u32 swapchain_height
         ) {
-            if (control_panel_and_scene.SceneIsFocused() && !ImGuizmo::IsUsing()) {
+            if (control_panel_and_scene.SceneIsFocused() &&
+                !ImGuizmo::IsUsingAny() &&
+                !ImGuizmo::IsOver()) {
                 renderer.ProcessCameraInput([&](Camera& cam) {
                     if (control_panel_and_scene.SceneIsFocused()) {
                         // Mouse
@@ -133,9 +216,39 @@ int main() {
 
             control_panel_and_scene.BeginControlPanel();
             renderer.ImGuiSection();
+            spheres_dirty |= SpheresImGuiSection(spheres);
             control_panel_and_scene.EndControlPanel();
 
             control_panel_and_scene.BeginScene();
+
+            const ImVec2 scene_pos  = control_panel_and_scene.GetScenePos();
+            const ImVec2 scene_size = control_panel_and_scene.GetSceneSize();
+
+            if (scene_size.x > 0.0f && scene_size.y > 0.0f) {
+                ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
+                ImGuizmo::SetRect(scene_pos.x, scene_pos.y, scene_size.x, scene_size.y);
+                ImGuizmo::SetOrthographic(false);
+
+                const mat4 view = renderer.GetViewMatrix();
+                const mat4 projection = renderer.GetProjectionMatrix(
+                    static_cast<u32>(scene_size.x),
+                    static_cast<u32>(scene_size.y)
+                );
+
+                spheres_dirty |= DrawSphereGizmos(spheres, view, projection);
+            }
+
+            if (spheres_dirty) {
+                brick = MakeSpheresBrick(spheres);
+                mesher.Mesh(brick);
+                renderer.UploadVoxelMesh(
+                    command_buffer,
+                    mesher.GetVertices(),
+                    mesher.GetIndices()
+                );
+                spheres_dirty = false;
+            }
+
             renderer.RenderFrame(
                 command_buffer,
                 scene_texture.Get(),
