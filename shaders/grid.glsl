@@ -70,9 +70,9 @@ Ray GetRay() {
     return r;
 }
 
-vec2 WorldToNDC(vec3 world_pos) {
+vec3 WorldToNDC(vec3 world_pos) {
     vec4 clip = view_proj * vec4(world_pos, 1.0);
-    return clip.xy / clip.w;
+    return clip.xyz / clip.w;
 }
 
 float SmoothRange(float minVal, float maxVal, float feather, float x) {
@@ -85,8 +85,8 @@ vec4 GetColorFromPoints(vec3 hit) {
     vec2 nearest_xz = round(hit.xz / STEP_MINOR) * STEP_MINOR;
     vec3 point = vec3(nearest_xz.x, 0, nearest_xz.y);
 
-    vec2 point_ndc = WorldToNDC(point);
-    vec2 hit_ndc = WorldToNDC(hit);
+    vec2 point_ndc = WorldToNDC(point).xy;
+    vec2 hit_ndc = WorldToNDC(hit).xy;
 
     vec2 diff_px = (hit_ndc - point_ndc) * resolution * 0.5;
     float d_px = length(diff_px);
@@ -131,6 +131,7 @@ void main() {
     vec3 hit = r.origin + r.dir * t;
 
     frag_color = GetColorFromPoints(hit) + GetColorFromLines(hit);
+    gl_FragDepth = WorldToNDC(hit).z;
 }
 
 #endif
