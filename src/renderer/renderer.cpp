@@ -1,8 +1,5 @@
 #include "renderer.hpp"
 
-#include "camera.hpp"
-#include "core/helpers.hpp"
-
 Renderer::Renderer(SDL_GPUTextureFormat render_target_format) {
     // Depth texture
     m_depth_texture = GPUTextureEx::Create({

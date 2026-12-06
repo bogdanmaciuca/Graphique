@@ -1,12 +1,7 @@
-#include "helpers.hpp"
+#include "gpu.hpp"
 
-#include "imgui.h"
-#include "imgui_internal.h"
-#include "log.hpp"
-#include "util.hpp"
-
-SDL_GPUDevice* g_device;
-SDL_Window*    g_window;
+#include "core/log.hpp"
+#include "core/util.hpp"
 
 namespace {
     u32 VertexElementFormatSize(SDL_GPUVertexElementFormat format) {
@@ -30,234 +25,9 @@ namespace {
     }
 }
 
-std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines) {
-    // Initialize glslang on first call of CompileShader()
-    static const bool glslang_initialized = glslang::InitializeProcess();
-    if (!glslang_initialized) {
-        LogError("Failed to initialize glslang");
-        return std::nullopt;
-    }
-
-    std::optional<std::string> source = ReadFile(path);
-    if (!source) {
-        LogError("Failed to read shader file: {}", path);
-        return std::nullopt;
-    }
-    const char* c_source = source->c_str();
-
-    glslang::TShader shader(stage);
-    shader.setStrings(&c_source, 1);
-    shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 450);
-    shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
-    shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
-
-    std::string preamble;
-    for (const auto& [name, value] : defines) {
-        preamble += "#define " + name;
-        if (!value.empty()) {
-            preamble += " " + value;
-        }
-        preamble += "\n";
-    }
-    shader.setPreamble(preamble.c_str());
-
-    EShMessages messages = (EShMessages)(EShMsgSpvRules | EShMsgVulkanRules);
-    if (!shader.parse(GetDefaultResources(), 450, false, messages)) {
-        std::string stage_str;
-        switch (stage) {
-            case EShLangVertex: stage_str = "Vertex"; break;
-            case EShLangFragment: stage_str = "Fragment"; break;
-            case EShLangCompute: stage_str = "Compute"; break;
-            default: stage_str = "Unknown"; break;
-        }
-        LogError("GLSL Compilation Failed ({}):\n{}\n{}", stage_str, shader.getInfoLog(), shader.getInfoDebugLog());
-        return std::nullopt;
-    }
-
-    glslang::TProgram program;
-    program.addShader(&shader);
-
-    if (!program.link(messages)) {
-        LogError("GLSL Linking Failed:\n{}\n{}", program.getInfoLog(), program.getInfoDebugLog());
-        return std::nullopt;
-    }
-
-    std::vector<u32> result;
-    glslang::GlslangToSpv(*program.getIntermediate(stage), result);
-
-    return result;
-}
-
-std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code) {
-    if (spirv_code.empty()) {
-        LogError("Cannot reflect! Empty SPIRV code vector");
-        return std::nullopt;
-    }
-
-    SpvReflectShaderModule module = {};
-    SpvReflectResult result = spvReflectCreateShaderModule(
-        spirv_code.size_bytes(), spirv_code.data(), &module);
-    if (result != SPV_REFLECT_RESULT_SUCCESS) {
-        LogError("Reflection failed! SpvReflect error {}", static_cast<int>(result));
-        return std::nullopt;
-    }
-
-    ReflectionData data = {};
-    for (u32 i = 0; i < module.descriptor_binding_count; ++i) {
-        const SpvReflectDescriptorBinding& binding = module.descriptor_bindings[i];
-        switch (binding.descriptor_type) {
-            case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER:
-            case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-                data.num_samplers += binding.count;
-                break;
-            case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_IMAGE:
-                if (binding.decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE) {
-                    data.num_readonly_storage_textures += binding.count;
-                } else {
-                    data.num_readwrite_storage_textures += binding.count;
-                }
-                break;
-            case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
-                if (binding.decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE) {
-                    data.num_readonly_storage_buffers += binding.count;
-                } else {
-                    data.num_readwrite_storage_buffers += binding.count;
-                }
-                break;
-            case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-            case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC: {
-                data.num_uniform_buffers += binding.count;
-
-                std::string name;
-                if (binding.name != nullptr && binding.name[0] != '\0') {
-                    name = binding.name;
-                } else if (binding.type_description != nullptr && binding.type_description->type_name != nullptr) {
-                    name = binding.type_description->type_name;
-                }
-
-                if (!name.empty()) {
-                    data.uniform_bindings[name] = binding.binding;
-                }
-                break;
-            }
-            default:
-                break;
-        }
-    }
-
-    if (module.entry_point_count > 0) {
-        data.threadcount_x = module.entry_points[0].local_size.x;
-        data.threadcount_y = module.entry_points[0].local_size.y;
-        data.threadcount_z = module.entry_points[0].local_size.z;
-    }
-
-    const auto ToVertexElementFormat = [](SpvReflectFormat format) {
-        switch (format) {
-            case SPV_REFLECT_FORMAT_R32_SFLOAT:          return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
-            case SPV_REFLECT_FORMAT_R32G32_SFLOAT:       return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
-            case SPV_REFLECT_FORMAT_R32G32B32_SFLOAT:    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
-            case SPV_REFLECT_FORMAT_R32G32B32A32_SFLOAT: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
-
-            case SPV_REFLECT_FORMAT_R32_SINT:            return SDL_GPU_VERTEXELEMENTFORMAT_INT;
-            case SPV_REFLECT_FORMAT_R32G32_SINT:         return SDL_GPU_VERTEXELEMENTFORMAT_INT2;
-            case SPV_REFLECT_FORMAT_R32G32B32_SINT:      return SDL_GPU_VERTEXELEMENTFORMAT_INT3;
-            case SPV_REFLECT_FORMAT_R32G32B32A32_SINT:   return SDL_GPU_VERTEXELEMENTFORMAT_INT4;
-
-            case SPV_REFLECT_FORMAT_R32_UINT:            return SDL_GPU_VERTEXELEMENTFORMAT_UINT;
-            case SPV_REFLECT_FORMAT_R32G32_UINT:         return SDL_GPU_VERTEXELEMENTFORMAT_UINT2;
-            case SPV_REFLECT_FORMAT_R32G32B32_UINT:      return SDL_GPU_VERTEXELEMENTFORMAT_UINT3;
-            case SPV_REFLECT_FORMAT_R32G32B32A32_UINT:   return SDL_GPU_VERTEXELEMENTFORMAT_UINT4;
-
-            case SPV_REFLECT_FORMAT_R16G16_SFLOAT:       return SDL_GPU_VERTEXELEMENTFORMAT_HALF2;
-            case SPV_REFLECT_FORMAT_R16G16B16A16_SFLOAT: return SDL_GPU_VERTEXELEMENTFORMAT_HALF4;
-
-            default:                                     return SDL_GPU_VERTEXELEMENTFORMAT_INVALID;
-        }
-    };
-
-    struct ReflectedAttribute {
-        u32 location;
-        SDL_GPUVertexElementFormat format;
-    };
-    std::vector<ReflectedAttribute> attributes;
-    bool unsupported_format = false;
-    if (module.shader_stage == SPV_REFLECT_SHADER_STAGE_VERTEX_BIT) {
-        for (u32 i = 0; i < module.input_variable_count; ++i) {
-            const SpvReflectInterfaceVariable& variable = *module.input_variables[i];
-            if (variable.built_in >= 0) {
-                continue;
-            }
-            if (variable.location == 0xFFFFFFFF) {
-                continue;
-            }
-
-            SDL_GPUVertexElementFormat format = ToVertexElementFormat(variable.format);
-            if (format == SDL_GPU_VERTEXELEMENTFORMAT_INVALID) {
-                LogError("Unsupported vertex input format at location {}", variable.location);
-                unsupported_format = true;
-                break;
-            }
-
-            attributes.push_back({ variable.location, format });
-        }
-    }
-
-    if (unsupported_format) {
-        spvReflectDestroyShaderModule(&module);
-        return std::nullopt;
-    }
-
-    std::sort(attributes.begin(), attributes.end(), [](const ReflectedAttribute& a, const ReflectedAttribute& b) {
-        return a.location < b.location;
-    });
-
-    u32 offset = 0;
-    for (const ReflectedAttribute& attribute : attributes) {
-        u32 size = VertexElementFormatSize(attribute.format);
-        if (size == 0) {
-            LogError("No vertex element size for format at location {}", attribute.location);
-            spvReflectDestroyShaderModule(&module);
-            return std::nullopt;
-        }
-
-        data.vertex_attributes.push_back({
-            .location    = attribute.location,
-            .buffer_slot = 0,
-            .format      = attribute.format,
-            .offset      = offset,
-        });
-        offset += size;
-    }
-
-    spvReflectDestroyShaderModule(&module);
-    return data;
-}
-
-GPUContext::GPUContext(const std::string& title, int width, int height) {
-    g_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_RESIZABLE);
-    if (g_window == nullptr) {
-        LogError("Could not create window: {}. Exitting.", SDL_GetError());
-        exit(1);
-    }
-
-    g_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, FL_DEBUG, nullptr);
-    if (g_device == nullptr) {
-        LogError("Could not create GPU device: {}. Exitting.", SDL_GetError());
-        exit(1);
-    }
-
-    if (!SDL_ClaimWindowForGPUDevice(g_device, g_window)) {
-        LogError("Could not claim window for GPU device: {}", SDL_GetError());
-    }
-}
-
-GPUContext::~GPUContext() {
-    SDL_ReleaseWindowFromGPUDevice(g_device, g_window);
-    SDL_WaitForGPUIdle(g_device);
-    SDL_DestroyGPUDevice(g_device);
-}
-
+//
+// Create* functions for the basic resources we wrapped
+//
 std::optional<GPUBuffer> CreateGPUBuffer(const SDL_GPUBufferCreateInfo& create_info) {
     auto buffer = SDL_CreateGPUBuffer(g_device, &create_info);
     if (buffer == nullptr) {
@@ -452,15 +222,9 @@ std::optional<GPUSampler> CreateGPUSampler(const SDL_GPUSamplerCreateInfo& creat
     return GPUSampler(sampler);
 }
 
-std::optional<Window> CreateWindow(const std::string& title, int w, int h) {
-    auto window = SDL_CreateWindow(title.c_str(), w, h, SDL_WINDOW_RESIZABLE);
-    if (window == nullptr) {
-        LogError("Failed to create window: {}", SDL_GetError());
-        return std::nullopt;
-    }
-    return Window(window);
-}
-
+//
+// Other helper functions for the basic resources
+//
 GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUCommandBuffer* command_buffer) {
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
     return GPUFence(fence);
@@ -523,6 +287,10 @@ SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config) {
     }
 }
 
+//
+// Extented resources; these encapsulate a basic resource + some metadata and
+// functionality
+//
 std::optional<GPUComputePipelineEx> GPUComputePipelineEx::Create(
     const std::string& path,
     const ShaderDefineVector& defines
@@ -907,111 +675,210 @@ void GPUTransferBufferEx::CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, st
     SDL_EndGPUCopyPass(copy_pass);
 }
 
-ImGuiHelper::ImGuiHelper() {
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGui_ImplSDL3_InitForSDLGPU(g_window);
-    ImGui_ImplSDLGPU3_InitInfo init_info = {
-        .Device            = g_device,
-        .ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(g_device, g_window)
-    };
-    ImGui_ImplSDLGPU3_Init(&init_info);
-    ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+
+//
+// Shader utilities; mainly used internally
+//
+std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines) {
+    // Initialize glslang on first call of CompileShader()
+    static const bool glslang_initialized = glslang::InitializeProcess();
+    if (!glslang_initialized) {
+        LogError("Failed to initialize glslang");
+        return std::nullopt;
+    }
+
+    std::optional<std::string> source = ReadFile(path);
+    if (!source) {
+        LogError("Failed to read shader file: {}", path);
+        return std::nullopt;
+    }
+    const char* c_source = source->c_str();
+
+    glslang::TShader shader(stage);
+    shader.setStrings(&c_source, 1);
+    shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 450);
+    shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
+    shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
+
+    std::string preamble;
+    for (const auto& [name, value] : defines) {
+        preamble += "#define " + name;
+        if (!value.empty()) {
+            preamble += " " + value;
+        }
+        preamble += "\n";
+    }
+    shader.setPreamble(preamble.c_str());
+
+    EShMessages messages = (EShMessages)(EShMsgSpvRules | EShMsgVulkanRules);
+    if (!shader.parse(GetDefaultResources(), 450, false, messages)) {
+        std::string stage_str;
+        switch (stage) {
+            case EShLangVertex: stage_str = "Vertex"; break;
+            case EShLangFragment: stage_str = "Fragment"; break;
+            case EShLangCompute: stage_str = "Compute"; break;
+            default: stage_str = "Unknown"; break;
+        }
+        LogError("GLSL Compilation Failed ({}):\n{}\n{}", stage_str, shader.getInfoLog(), shader.getInfoDebugLog());
+        return std::nullopt;
+    }
+
+    glslang::TProgram program;
+    program.addShader(&shader);
+
+    if (!program.link(messages)) {
+        LogError("GLSL Linking Failed:\n{}\n{}", program.getInfoLog(), program.getInfoDebugLog());
+        return std::nullopt;
+    }
+
+    std::vector<u32> result;
+    glslang::GlslangToSpv(*program.getIntermediate(stage), result);
+
+    return result;
 }
 
-ImGuiHelper::~ImGuiHelper() {
-    SDL_WaitForGPUIdle(g_device);
-    ImGui_ImplSDL3_Shutdown();
-    ImGui_ImplSDLGPU3_Shutdown();
-    ImGui::DestroyContext();
-}
+std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code) {
+    if (spirv_code.empty()) {
+        LogError("Cannot reflect! Empty SPIRV code vector");
+        return std::nullopt;
+    }
 
-void ImGuiHelper::NewFrame() {
-    ImGui_ImplSDLGPU3_NewFrame();
-    ImGui_ImplSDL3_NewFrame();
-    ImGui::NewFrame();
-    ImGuizmo::BeginFrame();
-}
+    SpvReflectShaderModule module = {};
+    SpvReflectResult result = spvReflectCreateShaderModule(
+        spirv_code.size_bytes(), spirv_code.data(), &module);
+    if (result != SPV_REFLECT_RESULT_SUCCESS) {
+        LogError("Reflection failed! SpvReflect error {}", static_cast<int>(result));
+        return std::nullopt;
+    }
 
-void ImGuiHelper::EndFrame() {
-    ImGui::Render();
-}
+    ReflectionData data = {};
+    for (u32 i = 0; i < module.descriptor_binding_count; ++i) {
+        const SpvReflectDescriptorBinding& binding = module.descriptor_bindings[i];
+        switch (binding.descriptor_type) {
+            case SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER:
+            case SPV_REFLECT_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+                data.num_samplers += binding.count;
+                break;
+            case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+                if (binding.decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE) {
+                    data.num_readonly_storage_textures += binding.count;
+                } else {
+                    data.num_readwrite_storage_textures += binding.count;
+                }
+                break;
+            case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+            case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+                if (binding.decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE) {
+                    data.num_readonly_storage_buffers += binding.count;
+                } else {
+                    data.num_readwrite_storage_buffers += binding.count;
+                }
+                break;
+            case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+            case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC: {
+                data.num_uniform_buffers += binding.count;
 
-void ImGuiHelper::DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height, bool clear) {
-    ImDrawData* draw_data = ImGui::GetDrawData();
-    if (draw_data && draw_data->Valid) {
-        int fb_w = (int)(draw_data->DisplaySize.x * draw_data->FramebufferScale.x + 0.5f);
-        int fb_h = (int)(draw_data->DisplaySize.y * draw_data->FramebufferScale.y + 0.5f);
-        if (fb_w > (int)width || fb_h > (int)height) {
-            return; // Swapchain is smaller than the ImGui framebuffer this frame (resize transient)
+                std::string name;
+                if (binding.name != nullptr && binding.name[0] != '\0') {
+                    name = binding.name;
+                } else if (binding.type_description != nullptr && binding.type_description->type_name != nullptr) {
+                    name = binding.type_description->type_name;
+                }
+
+                if (!name.empty()) {
+                    data.uniform_bindings[name] = binding.binding;
+                }
+                break;
+            }
+            default:
+                break;
         }
     }
 
-    ImGui_ImplSDLGPU3_PrepareDrawData(ImGui::GetDrawData(), command_buffer);
+    if (module.entry_point_count > 0) {
+        data.threadcount_x = module.entry_points[0].local_size.x;
+        data.threadcount_y = module.entry_points[0].local_size.y;
+        data.threadcount_z = module.entry_points[0].local_size.z;
+    }
 
-    auto render_pass = BeginGPURenderPass(command_buffer, texture, clear);
-    ImGui_ImplSDLGPU3_RenderDrawData(ImGui::GetDrawData(), command_buffer, render_pass);
-    SDL_EndGPURenderPass(render_pass);
-}
+    const auto ToVertexElementFormat = [](SpvReflectFormat format) {
+        switch (format) {
+            case SPV_REFLECT_FORMAT_R32_SFLOAT:          return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
+            case SPV_REFLECT_FORMAT_R32G32_SFLOAT:       return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+            case SPV_REFLECT_FORMAT_R32G32B32_SFLOAT:    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+            case SPV_REFLECT_FORMAT_R32G32B32A32_SFLOAT: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
 
-ControlPanelAndScene::ControlPanelAndScene(GPUTextureEx& scene_texture) :
-    m_scene_texture(scene_texture),
-    m_dockspace_id(ImHashStr("DockSpace"))
-{ }
+            case SPV_REFLECT_FORMAT_R32_SINT:            return SDL_GPU_VERTEXELEMENTFORMAT_INT;
+            case SPV_REFLECT_FORMAT_R32G32_SINT:         return SDL_GPU_VERTEXELEMENTFORMAT_INT2;
+            case SPV_REFLECT_FORMAT_R32G32B32_SINT:      return SDL_GPU_VERTEXELEMENTFORMAT_INT3;
+            case SPV_REFLECT_FORMAT_R32G32B32A32_SINT:   return SDL_GPU_VERTEXELEMENTFORMAT_INT4;
 
-void ControlPanelAndScene::BeginControlPanel() {
-    static auto do_once = std::invoke([this]() {
-        ImGuiViewport* viewport = ImGui::GetMainViewport();
-        ImGui::DockBuilderRemoveNode(m_dockspace_id);
-        ImGui::DockBuilderAddNode(m_dockspace_id, ImGuiDockNodeFlags_DockSpace);
-        ImGui::DockBuilderSetNodeSize(m_dockspace_id, viewport->WorkSize);
+            case SPV_REFLECT_FORMAT_R32_UINT:            return SDL_GPU_VERTEXELEMENTFORMAT_UINT;
+            case SPV_REFLECT_FORMAT_R32G32_UINT:         return SDL_GPU_VERTEXELEMENTFORMAT_UINT2;
+            case SPV_REFLECT_FORMAT_R32G32B32_UINT:      return SDL_GPU_VERTEXELEMENTFORMAT_UINT3;
+            case SPV_REFLECT_FORMAT_R32G32B32A32_UINT:   return SDL_GPU_VERTEXELEMENTFORMAT_UINT4;
 
-        ImGuiID central_id = m_dockspace_id;
-        ImGuiID left_id = ImGui::DockBuilderSplitNode(
-            central_id, ImGuiDir_Left, 0.25f, nullptr, &central_id);
+            case SPV_REFLECT_FORMAT_R16G16_SFLOAT:       return SDL_GPU_VERTEXELEMENTFORMAT_HALF2;
+            case SPV_REFLECT_FORMAT_R16G16B16A16_SFLOAT: return SDL_GPU_VERTEXELEMENTFORMAT_HALF4;
 
-        ImGui::DockBuilderDockWindow("Control Panel", left_id);
-        ImGui::DockBuilderDockWindow("Simulation", central_id);
-        ImGui::DockBuilderFinish(m_dockspace_id);
+            default:                                     return SDL_GPU_VERTEXELEMENTFORMAT_INVALID;
+        }
+    };
 
-        return 0;
+    struct ReflectedAttribute {
+        u32 location;
+        SDL_GPUVertexElementFormat format;
+    };
+    std::vector<ReflectedAttribute> attributes;
+    bool unsupported_format = false;
+    if (module.shader_stage == SPV_REFLECT_SHADER_STAGE_VERTEX_BIT) {
+        for (u32 i = 0; i < module.input_variable_count; ++i) {
+            const SpvReflectInterfaceVariable& variable = *module.input_variables[i];
+            if (variable.built_in >= 0) {
+                continue;
+            }
+            if (variable.location == 0xFFFFFFFF) {
+                continue;
+            }
+
+            SDL_GPUVertexElementFormat format = ToVertexElementFormat(variable.format);
+            if (format == SDL_GPU_VERTEXELEMENTFORMAT_INVALID) {
+                LogError("Unsupported vertex input format at location {}", variable.location);
+                unsupported_format = true;
+                break;
+            }
+
+            attributes.push_back({ variable.location, format });
+        }
+    }
+
+    if (unsupported_format) {
+        spvReflectDestroyShaderModule(&module);
+        return std::nullopt;
+    }
+
+    std::sort(attributes.begin(), attributes.end(), [](const ReflectedAttribute& a, const ReflectedAttribute& b) {
+        return a.location < b.location;
     });
 
-    ImGui::DockSpaceOverViewport(
-        m_dockspace_id,
-        ImGui::GetMainViewport(),
-        ImGuiDockNodeFlags_PassthruCentralNode
-    );
+    u32 offset = 0;
+    for (const ReflectedAttribute& attribute : attributes) {
+        u32 size = VertexElementFormatSize(attribute.format);
+        if (size == 0) {
+            LogError("No vertex element size for format at location {}", attribute.location);
+            spvReflectDestroyShaderModule(&module);
+            return std::nullopt;
+        }
 
-    ImGui::Begin("Control Panel", nullptr, 0);
-}
+        data.vertex_attributes.push_back({
+            .location    = attribute.location,
+            .buffer_slot = 0,
+            .format      = attribute.format,
+            .offset      = offset,
+        });
+        offset += size;
+    }
 
-void ControlPanelAndScene::EndControlPanel() {
-    ImGui::End();
-}
-
-void ControlPanelAndScene::BeginScene() {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::Begin("Simulation", nullptr, 0);
-
-    m_scene_is_focused = ImGui::IsWindowHovered();
-    m_scene_pos = ImGui::GetCursorScreenPos();
-    m_scene_size = ImGui::GetContentRegionAvail();
-
-    ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
-    ImGuizmo::SetRect(m_scene_pos.x, m_scene_pos.y, m_scene_size.x, m_scene_size.y);
-
-    m_scene_texture.Resize(m_scene_size.x, m_scene_size.y);
-    ImGui::Image(
-        (ImTextureID)m_scene_texture.Get(),
-        ImVec2(m_scene_texture.GetWidth(), m_scene_texture.GetHeight())
-    );
-}
-
-void ControlPanelAndScene::EndScene() {
-    ImGui::End();
-    ImGui::PopStyleVar(2);
+    spvReflectDestroyShaderModule(&module);
+    return data;
 }

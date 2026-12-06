@@ -1,6 +1,5 @@
 #include "model_loader.hpp"
 
-#include "core/helpers.hpp"
 #include "core/log.hpp"
 
 ModelLoader::ModelLoader() {

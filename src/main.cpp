@@ -1,6 +1,7 @@
+#include "core/helpers/imgui.hpp"
+#include "core/helpers/gpu.hpp"
 #include "core/main_loop.hpp"
 #include "core/util.hpp"
-#include "core/helpers.hpp"
 #include "renderer/renderer.hpp"
 
 constexpr int WND_W = 1200;

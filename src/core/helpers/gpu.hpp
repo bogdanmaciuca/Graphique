@@ -1,9 +1,7 @@
 #pragma once
+#include "resources.hpp"
 
-extern SDL_GPUDevice* g_device;
-extern SDL_Window*    g_window;
-
-struct ResourceDeleter {
+struct GPUResourceDeleter {
     void operator()(SDL_GPUBuffer* ptr) const {
         SDL_ReleaseGPUBuffer(g_device, ptr);
     }
@@ -28,59 +26,26 @@ struct ResourceDeleter {
     void operator()(SDL_GPUTransferBuffer* ptr) const {
         SDL_ReleaseGPUTransferBuffer(g_device, ptr);
     }
-    void operator()(SDL_Window* ptr) const {
-        SDL_DestroyWindow(ptr);
-    }
-};
-
-struct GPUContext {
-    GPUContext(const std::string& title, int width, int height);
-    ~GPUContext();
-    GPUContext(const GPUContext&) = delete;
-    GPUContext& operator=(const GPUContext&) = delete;
-    GPUContext(GPUContext&&) = delete;
-    GPUContext& operator=(GPUContext&&) = delete;
 };
 
 //
 // Basic resources; thin SDL_* wrappers
 //
-using GPUBuffer           = std::unique_ptr<SDL_GPUBuffer, ResourceDeleter>;
-using GPUComputePipeline  = std::unique_ptr<SDL_GPUComputePipeline, ResourceDeleter>;
-using GPUFence            = std::unique_ptr<SDL_GPUFence, ResourceDeleter>;
-using GPUGraphicsPipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, ResourceDeleter>;
-using GPUShader           = std::unique_ptr<SDL_GPUShader, ResourceDeleter>;
-using GPUTexture          = std::unique_ptr<SDL_GPUTexture, ResourceDeleter>;
-using GPUTransferBuffer   = std::unique_ptr<SDL_GPUTransferBuffer, ResourceDeleter>;
-using GPUSampler          = std::unique_ptr<SDL_GPUSampler, ResourceDeleter>;
-using Window              = std::unique_ptr<SDL_Window, ResourceDeleter>;
-
-//
-// Shader utilities; mainly used internally
-//
-struct ReflectionData {
-    u32 num_samplers                   = 0;
-    u32 num_readonly_storage_textures  = 0;
-    u32 num_readonly_storage_buffers   = 0;
-    u32 num_readwrite_storage_textures = 0;
-    u32 num_readwrite_storage_buffers  = 0;
-    u32 num_uniform_buffers            = 0;
-    u32 threadcount_x                  = 0;
-    u32 threadcount_y                  = 0;
-    u32 threadcount_z                  = 0;
-    std::vector<SDL_GPUVertexAttribute> vertex_attributes;
-    std::unordered_map<std::string, u32> uniform_bindings;
-};
-
-using ShaderDefine       = std::pair<std::string, std::string>;
-using ShaderDefineVector = std::vector<ShaderDefine>;
-
-std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines);
-std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code);
+using GPUBuffer           = std::unique_ptr<SDL_GPUBuffer, GPUResourceDeleter>;
+using GPUComputePipeline  = std::unique_ptr<SDL_GPUComputePipeline, GPUResourceDeleter>;
+using GPUFence            = std::unique_ptr<SDL_GPUFence, GPUResourceDeleter>;
+using GPUGraphicsPipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, GPUResourceDeleter>;
+using GPUShader           = std::unique_ptr<SDL_GPUShader, GPUResourceDeleter>;
+using GPUTexture          = std::unique_ptr<SDL_GPUTexture, GPUResourceDeleter>;
+using GPUTransferBuffer   = std::unique_ptr<SDL_GPUTransferBuffer, GPUResourceDeleter>;
+using GPUSampler          = std::unique_ptr<SDL_GPUSampler, GPUResourceDeleter>;
 
 //
 // Create* functions for the basic resources we wrapped
 //
+struct ReflectionData;
+using  ShaderDefine       = std::pair<std::string, std::string>;
+using  ShaderDefineVector = std::vector<ShaderDefine>;
 std::optional<GPUBuffer> CreateGPUBuffer(const SDL_GPUBufferCreateInfo& create_info);
 std::optional<GPUComputePipeline> CreateGPUComputePipeline(const SDL_GPUComputePipelineCreateInfo& create_info);
 std::optional<GPUComputePipeline> CreateGPUComputePipeline(const std::string& path, ShaderDefineVector defines = {}, ReflectionData* reflection = nullptr);
@@ -92,10 +57,9 @@ std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, Reflec
 std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, ReflectionData* reflection = nullptr);
 std::optional<GPUTexture> CreateGPUTexture(const SDL_GPUTextureCreateInfo& create_info);
 std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(const SDL_GPUTransferBufferCreateInfo& create_info);
-std::optional<Window> CreateWindow(const std::string& title, int w, int h);
 
 //
-// Other helper functions
+// Other helper functions for the basic resources
 //
 GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUCommandBuffer* command_buffer);
 void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer);
@@ -112,6 +76,10 @@ enum BlendStateConfig {
 };
 SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config);
 
+//
+// Extented resources; these encapsulate a basic resource + some metadata and
+// functionality
+//
 template<typename T>
 struct GPUResourceEx {
     bool IsValid() const { return (bool)m_res; }
@@ -123,10 +91,6 @@ protected:
     T m_res;
 };
 
-//
-// Extented resources; these encapsulate a basic resource + some metadata and
-// functionality
-//
 struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
     static std::optional<GPUComputePipelineEx> Create(
         const std::string& path,
@@ -235,50 +199,22 @@ private:
 };
 
 //
-// ImGui RAII helper. Must be defined only once and passed by reference if needed.
-// Eliminates some boilerplate
+// Shader utilities; mainly used internally
 //
-struct ImGuiHelper {
-    ImGuiHelper();
-    ~ImGuiHelper();
-    ImGuiHelper(const ImGuiHelper&) = delete;
-    ImGuiHelper& operator=(const ImGuiHelper&) = delete;
-    ImGuiHelper(ImGuiHelper&&) = delete;
-    ImGuiHelper& operator=(ImGuiHelper&&) = delete;
-
-    void NewFrame();
-    void EndFrame();
-    void DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height, bool clear = false);
-private:
+struct ReflectionData {
+    u32 num_samplers                   = 0;
+    u32 num_readonly_storage_textures  = 0;
+    u32 num_readonly_storage_buffers   = 0;
+    u32 num_readwrite_storage_textures = 0;
+    u32 num_readwrite_storage_buffers  = 0;
+    u32 num_uniform_buffers            = 0;
+    u32 threadcount_x                  = 0;
+    u32 threadcount_y                  = 0;
+    u32 threadcount_z                  = 0;
+    std::vector<SDL_GPUVertexAttribute> vertex_attributes;
+    std::unordered_map<std::string, u32> uniform_bindings;
 };
 
-//
-// Helper for creating vertical split screen of ImGui control panel and
-// rendered scene. Also sets ImGuizmo draw list and rect
-//
-struct ControlPanelAndScene {
-    ControlPanelAndScene(GPUTextureEx& scene_texture);
-    ~ControlPanelAndScene() = default;
-    ControlPanelAndScene(const ControlPanelAndScene&) = delete;
-    ControlPanelAndScene& operator=(const ControlPanelAndScene&) = delete;
-    ControlPanelAndScene(ControlPanelAndScene&&) = delete;
-    ControlPanelAndScene& operator=(ControlPanelAndScene&&) = delete;
-
-    void BeginControlPanel();
-    void EndControlPanel();
-
-    void BeginScene();
-    void EndScene();
-
-    auto SceneIsFocused() { return m_scene_is_focused; }
-    auto GetScenePos() { return m_scene_pos; };
-    auto GetSceneSize() { return m_scene_size; };
-private:
-    GPUTextureEx& m_scene_texture;
-
-    ImGuiID m_dockspace_id     = 0;
-    bool    m_scene_is_focused = false;
-    ImVec2  m_scene_pos;
-    ImVec2  m_scene_size;
-};
+std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines);
+std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code);
 

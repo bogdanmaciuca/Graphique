@@ -1,6 +1,6 @@
 #include "main_loop.hpp"
 
-#include "core/helpers.hpp"
+#include "core/helpers/resources.hpp"
 #include "core/log.hpp"
 
 void MainLoop(const MainLoopCallbacks& callbacks) {

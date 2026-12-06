@@ -1,5 +1,5 @@
 #pragma once
-#include "core/helpers.hpp"
+#include "core/helpers/gpu.hpp"
 
 struct Vertex {
     vec3 pos;

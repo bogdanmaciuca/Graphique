@@ -1,7 +1,7 @@
 #pragma once
 
 #include "camera.hpp"
-#include "core/helpers.hpp"
+#include "core/helpers/gpu.hpp"
 
 struct Renderer {
     Renderer(SDL_GPUTextureFormat render_target_format);
