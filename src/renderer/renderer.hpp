@@ -2,7 +2,6 @@
 
 #include "camera.hpp"
 #include "core/helpers.hpp"
-#include "voxels/mesher.hpp"
 
 struct Renderer {
     Renderer(SDL_GPUTextureFormat render_target_format);
@@ -12,12 +11,6 @@ struct Renderer {
 
     mat4 GetViewMatrix() const;
     mat4 GetProjectionMatrix(u32 width, u32 height) const;
-
-    bool UploadVoxelMesh(
-        SDL_GPUCommandBuffer* command_buffer,
-        std::span<const Mesher::Vertex> vertices,
-        std::span<const u32> indices
-    );
 
     void ImGuiSection();
     void RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height);
@@ -51,27 +44,7 @@ private:
         float point_fade_near  = 0.25f;
         float point_fade_far   = 3.0f;
     };
-    GridFSSettings m_grid_settings;
+    GridFSSettings        m_grid_settings;
     GPUGraphicsPipelineEx m_grid_pipeline;
-
-    struct RaymarchFSUniform {
-        mat4 inv_proj;
-        mat4 inv_view;
-        mat4 view_proj;
-    };
-    GPUGraphicsPipelineEx m_raymarch_pipeline;
-    GPUBuffer             m_shapes_ssbo;
-
-    struct VoxelVSUniform {
-        mat4 view_proj;
-        mat4 model;
-    };
-    GPUGraphicsPipelineEx m_voxel_pipeline;
-    GPUBuffer             m_voxel_vertex_buffer;
-    GPUBuffer             m_voxel_index_buffer;
-    GPUTransferBufferEx   m_voxel_transfer_buffer;
-    u32                   m_voxel_vertex_capacity = 0;
-    u32                   m_voxel_index_capacity  = 0;
-    u32                   m_voxel_index_count     = 0;
 };
 

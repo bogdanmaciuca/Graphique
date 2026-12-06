@@ -9,6 +9,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <meta>
 #include <optional>
 #include <queue>
 #include <source_location>

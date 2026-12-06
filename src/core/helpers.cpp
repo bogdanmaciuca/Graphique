@@ -1001,6 +1001,9 @@ void ControlPanelAndScene::BeginScene() {
     m_scene_pos = ImGui::GetCursorScreenPos();
     m_scene_size = ImGui::GetContentRegionAvail();
 
+    ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
+    ImGuizmo::SetRect(m_scene_pos.x, m_scene_pos.y, m_scene_size.x, m_scene_size.y);
+
     m_scene_texture.Resize(m_scene_size.x, m_scene_size.y);
     ImGui::Image(
         (ImTextureID)m_scene_texture.Get(),

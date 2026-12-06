@@ -254,7 +254,7 @@ private:
 
 //
 // Helper for creating vertical split screen of ImGui control panel and
-// rendered scene
+// rendered scene. Also sets ImGuizmo draw list and rect
 //
 struct ControlPanelAndScene {
     ControlPanelAndScene(GPUTextureEx& scene_texture);
