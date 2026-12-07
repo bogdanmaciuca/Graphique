@@ -57,8 +57,24 @@ private:
 struct IGIgnore_t {};
 constexpr IGIgnore_t IGIgnore{};
 
+struct IGEnable_t {};
+constexpr IGEnable_t IGEnable{};
+
 struct IGReadonly_t {};
 constexpr IGReadonly_t IGReadonly{};
+
+struct IGRange {
+    float min = 0.0f, max = 0.0f;
+    float speed = 1.0f;
+    constexpr IGRange() = default;
+    constexpr IGRange(float min, float max, float speed = 0.0f) :
+        min(min), max(max), speed(speed)
+    {
+        if (speed == 0.0f) {
+            speed = abs(max - min) / 100.0f;
+        }
+    }
+};
 
 struct IGColor3_t {};
 constexpr IGColor3_t IGColor3{};
@@ -84,7 +100,7 @@ struct IGLabel {
 
 template<typename T>
 consteval auto StaticArrayOfFields() {
-    return std::define_static_array(std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::current()));
+    return std::define_static_array(std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::unchecked()));
 }
 
 // Returns true if a single annotation `ann` is present. throws at compile
@@ -115,10 +131,14 @@ consteval auto GetAnnotation(std::meta::info r) {
     return std::meta::extract<T>(annotations[0]);
 }
 
-template<typename T>
+template<bool IgnoreByDefault = false, typename T>
 void GenerateImGuiFor(T& v) {
     template for (constexpr auto member : StaticArrayOfFields<T>()) {
-        if constexpr (!HasAnnotation(member, IGIgnore)) {
+        constexpr bool has_ignore = HasAnnotation(member, IGIgnore);
+        constexpr bool has_enable = HasAnnotation(member, IGEnable);
+        constexpr bool should_skip = IgnoreByDefault ? !has_enable : has_ignore;
+
+        if constexpr (!should_skip) {
             const char* label;
             if constexpr (HasAnnotation(member, IGLabel{})) {
                 label = std::define_static_string(GetAnnotation<IGLabel>(member).View());
@@ -145,13 +165,18 @@ void GenerateImGuiFor(T& v) {
             // If no tag describing ImGui representation is specified, use defaults
             else {
                 if constexpr (IsOfType<float>(member)) {
-                    ImGui::DragFloat(label, &v.[:member:]);
+                    float min = 0.0f, max = 0.0f, speed = 1.0f;
+                    if constexpr (HasAnnotation(member, IGRange{})) {
+                        auto r = GetAnnotation<IGRange>(member);
+                        min = r.min; max = r.max; speed = r.speed;
+                    }
+                    ImGui::DragFloat(label, &v.[:member:], speed, min, max);
                 }
                 else if constexpr (IsOfType<vec3>(member)) {
                     ImGui::DragFloat3(label, &v.[:member:].x);
                 }
                 else {
-                    throw "No default ImGui representation for type " + std::meta::display_string_of(std::meta::type_of(member));
+                    static_assert(false, "No default ImGui representation for this type");
                 }
             }
 

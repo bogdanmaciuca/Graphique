@@ -57,29 +57,11 @@ void Renderer::ImGuiSection() {
     } while (0)
 
     SUBSECTION("Renderer", 0, {
-        SUBSECTION("FOV", 0, {
-            ImGui::DragFloat("FOV###FOV_Slider", &m_fov, 1.0f, m_fov_min, m_fov_max, "%.0f");
-
-            ImGui::InputFloat("FOV min", &m_fov_min, 0.0f, 0.0f, "%.0f");
-            m_fov_min = glm::clamp(m_fov_min, 10.0f, 70.0f);
-
-            ImGui::InputFloat("FOV max", &m_fov_max, 0.0f, 0.0f, "%.0f");
-            m_fov_max = glm::clamp(m_fov_max, 70.0f, 120.0f);
-        });
+        GenerateImGuiFor<true>(*this);
         SUBSECTION("Grid", 0, {
-            ImGui::ColorEdit4("Line color", &m_grid_settings.line_color.x);
-            ImGui::DragFloat("Line width", &m_grid_settings.line_width, 0.1f, 0.01f, 4.0f);
-            ImGui::DragFloat("Line fade near", &m_grid_settings.line_fade_near, 0.01f, 0.0f, 1.0f);
-            ImGui::DragFloat("Line fade far", &m_grid_settings.line_fade_far, 0.01f, 0.1f, 12.8f);
-
-            ImGui::ColorEdit4("Point color", &m_grid_settings.point_color.x);
-            ImGui::DragFloat("Point radius", &m_grid_settings.point_radius, 0.01f, 1.0f, 8.0f);
-            ImGui::DragFloat("Point fade near", &m_grid_settings.point_fade_near, 0.01f, 0.0f, 1.0f);
-            ImGui::DragFloat("Point fade far", &m_grid_settings.point_fade_far, 0.01f, 0.1f, 6.4f);
+            GenerateImGuiFor(m_grid_settings);
         });
     });
-
-    GenerateImGuiFor(m_grid_settings);
 }
 
 void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height) {

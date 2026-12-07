@@ -16,16 +16,16 @@ struct Renderer {
     void ImGuiSection();
     void RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height);
 private:
-    Camera                m_camera = Camera(vec3(0.0f, 0.0f, 3.0f));
+    Camera m_camera = Camera(vec3(0.0f, 0.0f, 3.0f));
 
-    float                 m_fov     = 77.0f; // Degrees
-    float                 m_fov_min = 20.0f; // Degrees
-    float                 m_fov_max = 90.0f; // Degrees
+    [[=IGEnable, =IGRange(20.0f, 130.0f)]]
+    float m_fov  = 77.0f; // Degrees
+    [[=IGEnable, =IGRange(0.001f, 0.1f)]]
+    float m_near = 0.01f;
+    [[=IGEnable, =IGRange(10.0f, 500.0f)]]
+    float m_far  = 100.0f;
 
-    float                 m_near = 0.01f;
-    float                 m_far  = 100.0f;
-
-    GPUTextureEx          m_depth_texture;
+    GPUTextureEx m_depth_texture;
 
     struct GridFSCamera {
         mat4 inv_view_proj;
