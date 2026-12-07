@@ -287,6 +287,30 @@ SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config) {
     }
 }
 
+void BindVertexBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<GPUBufferBinding> bindings) {
+    std::inplace_vector<SDL_GPUBufferBinding, 8> sdl_bindings;
+    for (auto binding : bindings)  {
+        sdl_bindings.push_back({
+            .buffer = binding.buffer.get(),
+            .offset = binding.offset
+        });
+    }
+    SDL_BindGPUVertexBuffers(render_pass, 0, sdl_bindings.data(), sdl_bindings.size());
+}
+
+void BindIndexBuffer(SDL_GPURenderPass* render_pass, GPUBuffer& index_buffer, u32 offset, SDL_GPUIndexElementSize element_size) {
+    SDL_GPUBufferBinding binding = {
+        .buffer = index_buffer.get(),
+        .offset = offset
+    };
+    SDL_BindGPUIndexBuffer(render_pass, &binding, element_size);
+}
+
+void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, GPUBuffer& vertex_buffer, GPUBuffer& index_buffer) {
+    BindVertexBuffers(render_pass, { {vertex_buffer} });
+    BindIndexBuffer(render_pass, index_buffer);
+}
+
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
 // functionality

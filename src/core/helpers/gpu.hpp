@@ -76,6 +76,14 @@ enum BlendStateConfig {
 };
 SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config);
 
+struct GPUBufferBinding {
+    GPUBuffer& buffer;
+    u32        offset = 0;
+};
+void BindVertexBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<GPUBufferBinding> bindings);
+void BindIndexBuffer(SDL_GPURenderPass* render_pass, GPUBuffer& index_buffer, u32 offset = 0, SDL_GPUIndexElementSize element_size = SDL_GPU_INDEXELEMENTSIZE_32BIT);
+void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, GPUBuffer& vertex_buffer, GPUBuffer& index_buffer);
+
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
 // functionality
@@ -149,6 +157,10 @@ struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
     void PushFSUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const T& value) const {
         PushFSUniform(command_buffer, name, &value, sizeof(T));
     }
+
+    void BindVertexBuffers(std::initializer_list<GPUBuffer> buffers);
+    void BindIndexBuffers(std::initializer_list<GPUBuffer> buffers);
+    void BindVertexAndIndexBuffers(const GPUBuffer& vertex_buffer, const GPUBuffer& index_buffer);
 private:
     bool RebuildPipeline();
 
@@ -211,7 +223,7 @@ struct ReflectionData {
     u32 threadcount_x                  = 0;
     u32 threadcount_y                  = 0;
     u32 threadcount_z                  = 0;
-    std::vector<SDL_GPUVertexAttribute> vertex_attributes;
+    std::vector<SDL_GPUVertexAttribute>  vertex_attributes;
     std::unordered_map<std::string, u32> uniform_bindings;
 };
 
