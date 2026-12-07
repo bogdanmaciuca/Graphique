@@ -2,6 +2,7 @@
 
 #include "camera.hpp"
 #include "core/helpers/gpu.hpp"
+#include "core/helpers/imgui.hpp"
 
 struct Renderer {
     Renderer(SDL_GPUTextureFormat render_target_format);
@@ -34,12 +35,19 @@ private:
         vec2 resolution;
     };
     struct GridFSSettings {
+        [[=IGColor4]]
         vec4  line_color       = vec4(0.8f, 0.6f, 0.4f, 1.0f);
+
         float line_width       = 0.5f;
         float line_fade_near   = 0.25f;
         float line_fade_far    = 6.4f;
+
+        [[=IGIgnore]]
         float padding;
+
+        [[=IGColor4]]
         vec4  point_color      = vec4(1);
+
         float point_radius     = 1.0f;
         float point_fade_near  = 0.25f;
         float point_fade_far   = 3.0f;

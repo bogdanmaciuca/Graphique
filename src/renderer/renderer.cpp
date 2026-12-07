@@ -48,12 +48,12 @@ void Renderer::ImGuiSection() {
         ImGuiTreeNodeFlags_Framed |
         ImGuiTreeNodeFlags_SpanFullWidth;
 
-#define SUBSECTION(title, add_flags, body)                   \
-    do {                                                     \
+#define SUBSECTION(title, add_flags, body)                     \
+    do {                                                       \
         if (ImGui::TreeNodeEx((title), flags | (add_flags))) { \
-            body                                             \
-            ImGui::TreePop();                                \
-        }                                                    \
+            body                                               \
+            ImGui::TreePop();                                  \
+        }                                                      \
     } while (0)
 
     SUBSECTION("Renderer", 0, {
@@ -78,6 +78,8 @@ void Renderer::ImGuiSection() {
             ImGui::DragFloat("Point fade far", &m_grid_settings.point_fade_far, 0.01f, 0.1f, 6.4f);
         });
     });
+
+    GenerateImGuiFor(m_grid_settings);
 }
 
 void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height) {

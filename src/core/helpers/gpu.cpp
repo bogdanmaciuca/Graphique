@@ -624,7 +624,7 @@ bool GPUTransferBufferEx::EnsureSize(u32 new_size) {
         m_create_info.size = new_size;
         auto new_transfer_buffer = CreateGPUTransferBuffer(m_create_info);
         if (!new_transfer_buffer) {
-            std::cerr << "Could not resize transfer buffer to new size " << new_size << "\n";
+            LogError("Could not resize transfer buffer to new size {}", new_size);
             return false;
         }
         m_res = std::move(new_transfer_buffer.value());

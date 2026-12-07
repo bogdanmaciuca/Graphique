@@ -48,3 +48,118 @@ private:
     ImVec2  m_scene_pos;
     ImVec2  m_scene_size;
 };
+
+
+//
+// Using C++26 reflection to generate ImGui::* commands for POD structs
+//
+
+struct IGIgnore_t {};
+constexpr IGIgnore_t IGIgnore{};
+
+struct IGReadonly_t {};
+constexpr IGReadonly_t IGReadonly{};
+
+struct IGColor3_t {};
+constexpr IGColor3_t IGColor3{};
+
+struct IGColor4_t {};
+constexpr IGColor4_t IGColor4{};
+
+struct IGLabel {
+    char buf[64]{};
+    size_t size = 0;
+    constexpr IGLabel() = default;
+    constexpr IGLabel(std::string_view str) {
+        size = str.size() < sizeof(buf) - 1 ? str.size() : sizeof(buf) - 1;
+        for (size_t i = 0; i < size; ++i) {
+            buf[i] = str[i];
+        }
+        buf[size] = '\0';
+    }
+    constexpr std::string_view View() const {
+        return std::string_view(&buf[0], size);
+    }
+};
+
+template<typename T>
+consteval auto StaticArrayOfFields() {
+    return std::define_static_array(std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::current()));
+}
+
+// Returns true if a single annotation `ann` is present. throws at compile
+// time if multiple such annotations exist
+consteval bool HasAnnotation(std::meta::info r, auto ann) {
+    const size_t n = std::meta::annotations_of_with_type(r, ^^std::remove_cvref_t<decltype(ann)>).size();
+    if (n > 1) {
+        throw "Expected at most 1 annotation of any type";
+    }
+    return n == 1;
+}
+
+// If `r` is of any of the types in `Ts...` it returns true
+template<typename... Ts>
+consteval bool IsOfType(std::meta::info r) {
+    return ((std::meta::type_of(r) == std::meta::dealias(^^Ts)) || ...);
+}
+
+template<typename T>
+consteval auto GetAnnotation(std::meta::info r) {
+    auto annotations = std::meta::annotations_of_with_type(r, ^^T);
+    if (annotations.empty()) {
+        throw "GetAnnotation expects an annotation of the given type";
+    }
+    if (annotations.size() > 1) {
+        throw "GetAnnotation expects at most one annotation of the give type";
+    }
+    return std::meta::extract<T>(annotations[0]);
+}
+
+template<typename T>
+void GenerateImGuiFor(T& v) {
+    template for (constexpr auto member : StaticArrayOfFields<T>()) {
+        if constexpr (!HasAnnotation(member, IGIgnore)) {
+            const char* label;
+            if constexpr (HasAnnotation(member, IGLabel{})) {
+                label = std::define_static_string(GetAnnotation<IGLabel>(member).View());
+            }
+            else {
+                label = std::define_static_string(std::meta::identifier_of(member));
+            }
+
+            // IGReadonly (begin)
+            if constexpr (HasAnnotation(member, IGReadonly)) {
+                ImGui::BeginDisabled(true);
+            }
+
+            // IGColor3
+            if constexpr (HasAnnotation(member, IGColor3)) {
+                static_assert(IsOfType<vec3, vec4>(member));
+                ImGui::ColorEdit3(label, &v.[:member:].x);
+            }
+            // IGColor4
+            else if constexpr (HasAnnotation(member, IGColor4)) {
+                static_assert(IsOfType<vec4>(member));
+                ImGui::ColorEdit4(label, &v.[:member:].x);
+            }
+            // If no tag describing ImGui representation is specified, use defaults
+            else {
+                if constexpr (IsOfType<float>(member)) {
+                    ImGui::DragFloat(label, &v.[:member:]);
+                }
+                else if constexpr (IsOfType<vec3>(member)) {
+                    ImGui::DragFloat3(label, &v.[:member:].x);
+                }
+                else {
+                    throw "No default ImGui representation for type " + std::meta::display_string_of(std::meta::type_of(member));
+                }
+            }
+
+            // IGReadonly (end)
+            if constexpr (HasAnnotation(member, IGReadonly)) {
+                ImGui::EndDisabled();
+            }
+        }
+    }
+}
+
