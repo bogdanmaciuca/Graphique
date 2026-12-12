@@ -36,6 +36,22 @@ private:
     static constexpr auto enumerator_num = std::meta::enumerators_of(^^T).size();
 };
 
+// BitSet(T)
+template<typename T, std::unsigned_integral B>
+requires std::is_enum_v<T>
+constexpr BitSet<T, B>::BitSet(T val) noexcept {
+    mask = 1ull << (u64)val;
+};
+
+// BitSet({T...})
+template<typename T, std::unsigned_integral B>
+requires std::is_enum_v<T>
+constexpr BitSet<T, B>::BitSet(std::initializer_list<T> values) noexcept {
+    for (T val : values) {
+        mask |= 1ull << (u64)val;
+    }
+}
+
 // operator |
 template<typename T, std::unsigned_integral B>
 requires std::is_enum_v<T>
