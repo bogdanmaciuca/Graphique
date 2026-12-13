@@ -1,6 +1,8 @@
 #include "renderer.hpp"
 
-Renderer::Renderer(SDL_GPUTextureFormat render_target_format) {
+Renderer::Renderer(SDL_GPUTextureFormat render_target_format) :
+    m_render_target_format(render_target_format)
+{
     // Depth texture
     m_depth_texture = GPUTextureEx::Create({
         .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
@@ -9,7 +11,7 @@ Renderer::Renderer(SDL_GPUTextureFormat render_target_format) {
 
     // Grid pipeline
     SDL_GPUColorTargetDescription color_target = {
-        .format      = render_target_format,
+        .format      = m_render_target_format,
         .blend_state = GenerateBlendState(BSC_ORDERED_TRANSPARENCY),
     };
     m_grid_pipeline = GPUGraphicsPipelineEx::Create("shaders/grid.glsl", {
@@ -25,6 +27,15 @@ Renderer::Renderer(SDL_GPUTextureFormat render_target_format) {
             .has_depth_stencil_target  = true,
         }
     }).value();
+
+    m_sampler = CreateGPUSampler({
+        .min_filter     = SDL_GPU_FILTER_LINEAR,
+        .mag_filter     = SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode    = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+        .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+    }).value();
 }
 
 void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_camera) {
@@ -35,12 +46,31 @@ void Renderer::ModifyFOV(float delta) {
     m_fov += delta;
 }
 
-mat4 Renderer::GetViewMatrix() const {
-    return m_camera.GetViewMatrix();
+GPUGraphicsPipelineEx Renderer::CreatePipeline(const std::string& path) {
+    SDL_GPUColorTargetDescription color_target = {
+        .format      = m_render_target_format,
+        .blend_state = GenerateBlendState(BSC_ORDERED_TRANSPARENCY),
+    };
+    return std::move(GPUGraphicsPipelineEx::Create(path, {
+        .rasterizer_state = {
+            .cull_mode = SDL_GPU_CULLMODE_BACK,
+        },
+        .depth_stencil_state = {
+            .compare_op         = SDL_GPU_COMPAREOP_LESS,
+            .enable_depth_test  = true,
+            .enable_depth_write = true,
+        },
+        .target_info = {
+            .color_target_descriptions = &color_target,
+            .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+            .has_depth_stencil_target  = true,
+        }
+    }).value());
 }
 
-mat4 Renderer::GetProjectionMatrix(u32 width, u32 height) const {
-    return glm::perspective(glm::radians(m_fov), static_cast<f32>(width) / height, m_near, m_far);
+void Renderer::DrawObject(const RenderObject& object) {
+    m_objects.push_back(&object);
 }
 
 void Renderer::ImGuiSection() {
@@ -73,6 +103,29 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
     auto render_pass = BeginGPURenderPass(command_buffer, texture, true, m_depth_texture.Get());
 
+    // Objects
+    for (auto object : m_objects) {
+        // Pipeline
+        SDL_BindGPUGraphicsPipeline(render_pass, object->pipeline->Get());
+
+        // Uniforms
+        mat4 mvp = projection * view * object->transform;
+        object->pipeline->PushVSUniform(command_buffer, "MVP", mvp);
+
+        // Samplers
+        std::inplace_vector<GPUSamplerBinding, 8> sampler_bindings;
+        for (const auto& texture : object->model.textures) {
+            sampler_bindings.push_back({ .texture = texture, .sampler = m_sampler });
+        }
+        BindGPUFragmentSamplers(render_pass, sampler_bindings);
+
+        // Vertex and index buffers
+        BindVertexAndIndexBuffers(render_pass, object->model.vertex_buffer, object->model.index_buffer);
+
+        SDL_DrawGPUIndexedPrimitives(render_pass, object->model.index_count, 1, 0, 0, 0);
+    }
+
+    // Grid
     m_grid_pipeline.PushFSUniform(command_buffer, "Camera", GridFSCamera{
         .inv_view_proj = glm::inverse(projection * view),
         .view_proj     = projection * view,
@@ -84,5 +137,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
 
     SDL_EndGPURenderPass(render_pass);
+
+    m_objects.clear();
 }
 

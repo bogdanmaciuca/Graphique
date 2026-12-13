@@ -3,6 +3,13 @@
 #include "camera.hpp"
 #include "core/helpers/gpu.hpp"
 #include "core/helpers/imgui.hpp"
+#include "model.hpp"
+
+struct RenderObject {
+    Model                  model;
+    GPUGraphicsPipelineEx* pipeline;
+    mat4                   transform;
+};
 
 struct Renderer {
     Renderer(SDL_GPUTextureFormat render_target_format);
@@ -10,14 +17,18 @@ struct Renderer {
     void ProcessCameraInput(std::function<void(Camera& camera)> process_camera);
     void ModifyFOV(float delta);
 
-    mat4 GetViewMatrix() const;
-    mat4 GetProjectionMatrix(u32 width, u32 height) const;
+    GPUGraphicsPipelineEx CreatePipeline(const std::string& path);
+    void DrawObject(const RenderObject& object);
 
     void ImGuiSection();
     void RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height);
 private:
+    SDL_GPUTextureFormat m_render_target_format;
+
+    // Camera
     Camera m_camera = Camera(vec3(0.0f, 0.0f, 3.0f));
 
+    // Perspective
     [[=IGEnable, =IGRange(20.0f, 130.0f)]]
     float m_fov  = 77.0f; // Degrees
     [[=IGEnable, =IGRange(0.001f, 0.1f)]]
@@ -25,8 +36,10 @@ private:
     [[=IGEnable, =IGRange(10.0f, 500.0f)]]
     float m_far  = 100.0f;
 
+    // Depth texture
     GPUTextureEx m_depth_texture;
 
+    // Grid
     struct GridFSCamera {
         mat4 inv_view_proj;
         mat4 view_proj;
@@ -54,5 +67,10 @@ private:
     };
     GridFSSettings        m_grid_settings;
     GPUGraphicsPipelineEx m_grid_pipeline;
+
+    // Models (per frame)
+    std::vector<const RenderObject*> m_objects;
+    GPUSampler                       m_sampler;
+
 };
 

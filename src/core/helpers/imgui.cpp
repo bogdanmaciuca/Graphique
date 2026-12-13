@@ -54,7 +54,9 @@ void ImGuiHelper::DispatchRenderPass(SDL_GPUCommandBuffer* command_buffer, SDL_G
 ControlPanelAndScene::ControlPanelAndScene(GPUTextureEx& scene_texture) :
     m_scene_texture(scene_texture),
     m_dockspace_id(ImHashStr("DockSpace"))
-{ }
+{
+    ImGuizmo::GetStyle().HatchedAxisLineThickness = 0.0f;
+}
 
 void ControlPanelAndScene::BeginControlPanel() {
     static auto do_once = std::invoke([this]() {

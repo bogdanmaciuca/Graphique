@@ -78,29 +78,10 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(assimp)
 
-# ImGui
-add_library(imgui STATIC
-    vendor/imgui/imgui.cpp
-    vendor/imgui/imgui_draw.cpp
-    vendor/imgui/imgui_tables.cpp
-    vendor/imgui/imgui_widgets.cpp
-    vendor/imgui/backends/imgui_impl_sdl3.cpp
-    vendor/imgui/backends/imgui_impl_sdlgpu3.cpp
-)
-target_include_directories(imgui PUBLIC
-    vendor/imgui
-    vendor/imgui/backends
-)
-target_link_libraries(imgui PUBLIC SDL3::SDL3)
-
-# ImGuizmo
-add_library(imguizmo STATIC
-    vendor/imguizmo/ImGuizmo.cpp
-)
-target_include_directories(imguizmo PUBLIC
-    vendor/imguizmo
-)
-target_link_libraries(imguizmo PUBLIC imgui)
+# Vendored libraries
+add_subdirectory(vendor/imgui)
+add_subdirectory(vendor/imguizmo)
+add_subdirectory(vendor/stb)
 
 # Voxelino
 add_executable(${PROJECT_NAME} ${SRCS})
@@ -125,6 +106,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     spirv-reflect-static
     imgui
     imguizmo
+    stb
     assimp::assimp
 )
 

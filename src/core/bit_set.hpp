@@ -52,6 +52,20 @@ constexpr BitSet<T, B>::BitSet(std::initializer_list<T> values) noexcept {
     }
 }
 
+// operator bool()
+template<typename T, std::unsigned_integral B>
+requires std::is_enum_v<T>
+constexpr BitSet<T, B>::operator bool() const {
+    return static_cast<bool>(mask);
+}
+
+// Contains(T)
+template<typename T, std::unsigned_integral B>
+requires std::is_enum_v<T>
+constexpr bool BitSet<T, B>::Contains(T val) const {
+    return static_cast<bool>(*this & val);
+}
+
 // operator |
 template<typename T, std::unsigned_integral B>
 requires std::is_enum_v<T>

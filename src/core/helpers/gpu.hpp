@@ -63,6 +63,7 @@ std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(const SDL_GPUTransferBu
 //
 GPUFence SubmitGPUCommandBufferWithFence(SDL_GPUCommandBuffer* command_buffer);
 void SubmitGPUCommandBufferAndWait(SDL_GPUCommandBuffer* command_buffer);
+
 SDL_GPURenderPass* BeginGPURenderPass(
     SDL_GPUCommandBuffer* command_buffer,
     SDL_GPUTexture* texture,
@@ -77,12 +78,18 @@ enum BlendStateConfig {
 SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config);
 
 struct GPUBufferBinding {
-    GPUBuffer& buffer;
-    u32        offset = 0;
+    const GPUBuffer& buffer;
+    u32              offset = 0;
 };
 void BindVertexBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<GPUBufferBinding> bindings);
-void BindIndexBuffer(SDL_GPURenderPass* render_pass, GPUBuffer& index_buffer, u32 offset = 0, SDL_GPUIndexElementSize element_size = SDL_GPU_INDEXELEMENTSIZE_32BIT);
-void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, GPUBuffer& vertex_buffer, GPUBuffer& index_buffer);
+void BindIndexBuffer(SDL_GPURenderPass* render_pass, const GPUBuffer& index_buffer, u32 offset = 0, SDL_GPUIndexElementSize element_size = SDL_GPU_INDEXELEMENTSIZE_32BIT);
+void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, const GPUBuffer& vertex_buffer, const GPUBuffer& index_buffer);
+
+struct GPUSamplerBinding {
+    const GPUTexture& texture;
+    const GPUSampler& sampler;
+};
+void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSamplerBinding> bindings);
 
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
@@ -195,17 +202,40 @@ private:
 };
 
 struct GPUTransferBufferEx : GPUResourceEx<GPUTransferBuffer> {
-    struct Data {
-        void*          src_ptr  = nullptr;
-        size_t         src_size = 0;
-        SDL_GPUBuffer* buffer   = nullptr;
+    struct BufferCopy {
+        const void*      src_ptr    = nullptr;
+        u32              src_size   = 0;
+        const GPUBuffer* dst_buffer = nullptr;
     };
+
+    struct TextureCopy {
+        const void*       src_ptr        = nullptr;
+        u32               src_size       = 0;
+        const GPUTexture* dst_texture    = nullptr;
+        // `.texture` is ignored; it is filled in from `dst_texture` on upload.
+        SDL_GPUTextureRegion region      = {};
+        u32               pixels_per_row = 0; // 0 = tightly packed
+        u32               rows_per_layer = 0; // 0 = tightly packed
+        u32               texel_size     = 1; // transfer buffer alignment
+    };
+
+    using CopyOp = std::variant<BufferCopy, TextureCopy>;
+
+    static CopyOp ToBuffer(const void* src, u32 size, const GPUBuffer& dst);
+    static CopyOp ToTexture(
+        const void* src, u32 size, const GPUTexture& dst,
+        const SDL_GPUTextureRegion& region,
+        u32 pixels_per_row = 0,
+        u32 rows_per_layer = 0,
+        u32 texel_size     = 1
+    );
 
     static std::optional<GPUTransferBufferEx> Create(const SDL_GPUTransferBufferCreateInfo& create_info);
 
     bool EnsureSize(u32 new_size);
     void Copy(void* ptr, size_t size, bool cycle = false);
-    void CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::initializer_list<Data> datas, bool cycle = false);
+    bool CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::span<const CopyOp> copies, bool cycle = false);
+    bool CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::initializer_list<CopyOp> copies, bool cycle = false);
 private:
     SDL_GPUTransferBufferCreateInfo m_create_info;
 };

@@ -196,7 +196,10 @@ std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, Reflec
 }
 
 std::optional<GPUTexture> CreateGPUTexture(const SDL_GPUTextureCreateInfo& create_info) {
-    auto texture = SDL_CreateGPUTexture(g_device, &create_info);
+    SDL_GPUTextureCreateInfo create_info_2 = create_info;
+    if (create_info.layer_count_or_depth == 0) create_info_2.layer_count_or_depth = 1;
+    if (create_info.num_levels == 0)           create_info_2.num_levels = 1;
+    auto texture = SDL_CreateGPUTexture(g_device, &create_info_2);
     if (texture == nullptr) {
         LogError("Failed to create GPU texture: {}", SDL_GetError());
         return std::nullopt;
@@ -298,7 +301,7 @@ void BindVertexBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<GPU
     SDL_BindGPUVertexBuffers(render_pass, 0, sdl_bindings.data(), sdl_bindings.size());
 }
 
-void BindIndexBuffer(SDL_GPURenderPass* render_pass, GPUBuffer& index_buffer, u32 offset, SDL_GPUIndexElementSize element_size) {
+void BindIndexBuffer(SDL_GPURenderPass* render_pass, const GPUBuffer& index_buffer, u32 offset, SDL_GPUIndexElementSize element_size) {
     SDL_GPUBufferBinding binding = {
         .buffer = index_buffer.get(),
         .offset = offset
@@ -306,9 +309,20 @@ void BindIndexBuffer(SDL_GPURenderPass* render_pass, GPUBuffer& index_buffer, u3
     SDL_BindGPUIndexBuffer(render_pass, &binding, element_size);
 }
 
-void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, GPUBuffer& vertex_buffer, GPUBuffer& index_buffer) {
+void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, const GPUBuffer& vertex_buffer, const GPUBuffer& index_buffer) {
     BindVertexBuffers(render_pass, { {vertex_buffer} });
     BindIndexBuffer(render_pass, index_buffer);
+}
+
+void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSamplerBinding> bindings) {
+    std::inplace_vector<SDL_GPUTextureSamplerBinding, 8> sdl_bindings;
+    for (auto binding : bindings) {
+        sdl_bindings.push_back({
+            .texture = binding.texture.get(),
+            .sampler = binding.sampler.get()
+        });
+    }
+    SDL_BindGPUFragmentSamplers(render_pass, 0, sdl_bindings.data(), sdl_bindings.size());
 }
 
 //
@@ -664,39 +678,118 @@ void GPUTransferBufferEx::Copy(void* ptr, size_t size, bool cycle) {
     SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
 }
 
-void GPUTransferBufferEx::CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::initializer_list<Data> datas, bool cycle) {
-    // Ensure transfer buffer size
-    u32 size = 0;
-    for (const auto& data : datas) {
-        size += data.src_size;
-    }
-    EnsureSize(size);
-
-    struct SrcDst {
-        SDL_GPUTransferBufferLocation src;
-        SDL_GPUBufferRegion           dst;
+GPUTransferBufferEx::CopyOp GPUTransferBufferEx::ToBuffer(
+    const void* src,
+    u32 size,
+    const GPUBuffer& dst
+) {
+    return BufferCopy{
+        .src_ptr    = src,
+        .src_size   = size,
+        .dst_buffer = &dst,
     };
-    std::vector<SrcDst> src_dst_vec;
+}
 
-    // Copy to transfer buffer memory and populate src_dst_vec
+GPUTransferBufferEx::CopyOp GPUTransferBufferEx::ToTexture(
+    const void* src,
+    u32 size,
+    const GPUTexture& dst,
+    const SDL_GPUTextureRegion& region,
+    u32 pixels_per_row,
+    u32 rows_per_layer,
+    u32 texel_size
+) {
+    return TextureCopy{
+        .src_ptr        = src,
+        .src_size       = size,
+        .dst_texture    = &dst,
+        .region         = region,
+        .pixels_per_row = pixels_per_row,
+        .rows_per_layer = rows_per_layer,
+        .texel_size     = texel_size,
+    };
+}
+
+namespace {
+u32 AlignUp(u32 value, u32 alignment) {
+    return (value + alignment - 1) / alignment * alignment;
+}
+}
+
+bool GPUTransferBufferEx::CopyAndUpload(
+    SDL_GPUCommandBuffer* command_buffer,
+    std::span<const CopyOp> copies,
+    bool cycle
+) {
+    // Lay out each copy in the transfer buffer, respecting per-copy alignment
+    struct Staged {
+        const CopyOp* copy;
+        u32           offset;
+    };
+    std::vector<Staged> staged;
+    staged.reserve(copies.size());
+
+    u32 total_size = 0;
+    for (const auto& copy : copies) {
+        u32 alignment = std::visit(overloaded{
+            [](const BufferCopy&) { return 4u; },
+            [](const TextureCopy& c) { return std::max(4u, c.texel_size); }
+        }, copy);
+
+        u32 src_size = std::visit([](const auto& c) { return c.src_size; }, copy);
+
+        total_size = AlignUp(total_size, alignment);
+        staged.push_back({ &copy, total_size });
+        total_size += src_size;
+    }
+
+    if (!EnsureSize(total_size)) {
+        return false;
+    }
+
+    // Stage the CPU data into the transfer buffer
     void* mem = SDL_MapGPUTransferBuffer(g_device, m_res.get(), cycle);
-    u32 offset = 0;
-    for (const auto& data : datas) {
-        memcpy((byte*)mem + offset, data.src_ptr, data.src_size);
-        src_dst_vec.push_back({
-            .src = { m_res.get(), offset },
-            .dst = { data.buffer, 0, (u32)data.src_size }
-        });
-        offset += data.src_size;
+    for (const auto& s : staged) {
+        std::visit([&](const auto& c) {
+            memcpy((byte*)mem + s.offset, c.src_ptr, c.src_size);
+        }, *s.copy);
     }
     SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
 
-    // Upload from transfer buffer to GPU buffers
+    // Upload from the transfer buffer to the GPU resources
     auto copy_pass = SDL_BeginGPUCopyPass(command_buffer);
-    for (const auto& src_dst : src_dst_vec) {
-        SDL_UploadToGPUBuffer(copy_pass, &src_dst.src, &src_dst.dst, cycle);
+    for (const auto& s : staged) {
+        std::visit(overloaded{
+            [&](const BufferCopy& c) {
+                SDL_GPUTransferBufferLocation src{ m_res.get(), s.offset };
+                SDL_GPUBufferRegion dst{ c.dst_buffer->get(), 0, c.src_size };
+                SDL_UploadToGPUBuffer(copy_pass, &src, &dst, cycle);
+            },
+            [&](const TextureCopy& c) {
+                SDL_GPUTextureTransferInfo src{
+                    m_res.get(), s.offset, c.pixels_per_row, c.rows_per_layer
+                };
+                SDL_GPUTextureRegion dst = c.region;
+                dst.texture = c.dst_texture->get();
+                SDL_UploadToGPUTexture(copy_pass, &src, &dst, cycle);
+            }
+        }, *s.copy);
     }
     SDL_EndGPUCopyPass(copy_pass);
+
+    return true;
+}
+
+bool GPUTransferBufferEx::CopyAndUpload(
+    SDL_GPUCommandBuffer* command_buffer,
+    std::initializer_list<CopyOp> copies,
+    bool cycle
+) {
+    return CopyAndUpload(
+        command_buffer,
+        std::span<const CopyOp>(copies.begin(), copies.size()),
+        cycle
+    );
 }
 
 
