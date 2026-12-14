@@ -28,7 +28,7 @@ int main() {
 
     ModelLoader model_loader;
     auto command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
-    Model model = model_loader.Load(command_buffer, "models/armor.glb", {VA_POS, VA_NORMAL, VA_UV}).value();
+    Model model = model_loader.Load(command_buffer, "assets/models/pistollo.glb", {VA_POS, VA_NORMAL, VA_UV}).value();
     SubmitGPUCommandBufferAndWait(command_buffer);
 
     auto model_pipeline = renderer.CreatePipeline("shaders/model.glsl");
