@@ -1,6 +1,6 @@
 #include "renderer.hpp"
 
-Renderer::Renderer(SDL_GPUTextureFormat render_target_format) :
+Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_target_format) :
     m_render_target_format(render_target_format)
 {
     // Depth texture
@@ -14,7 +14,7 @@ Renderer::Renderer(SDL_GPUTextureFormat render_target_format) :
         .format      = m_render_target_format,
         .blend_state = GenerateBlendState(BSC_ORDERED_TRANSPARENCY),
     };
-    m_grid_pipeline = GPUGraphicsPipelineEx::Create("shaders/grid.glsl", {
+    m_grid_pipeline = asset_manager.LoadGraphicsPipeline("shaders/grid.glsl", {
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
             .enable_depth_test  = true,
@@ -28,7 +28,26 @@ Renderer::Renderer(SDL_GPUTextureFormat render_target_format) :
         }
     }).value();
 
-    m_sampler = CreateGPUSampler({
+    // Object pipeline
+    m_object_pipeline = asset_manager.LoadGraphicsPipeline("shaders/model.glsl", {
+        .rasterizer_state = {
+            .cull_mode = SDL_GPU_CULLMODE_BACK,
+        },
+        .depth_stencil_state = {
+            .compare_op         = SDL_GPU_COMPAREOP_LESS,
+            .enable_depth_test  = true,
+            .enable_depth_write = true,
+        },
+        .target_info = {
+            .color_target_descriptions = &color_target,
+            .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+            .has_depth_stencil_target  = true,
+        }
+    }).value();
+
+    // Object sampler
+    m_object_sampler = CreateGPUSampler({
         .min_filter     = SDL_GPU_FILTER_LINEAR,
         .mag_filter     = SDL_GPU_FILTER_LINEAR,
         .mipmap_mode    = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
@@ -46,30 +65,7 @@ void Renderer::ModifyFOV(float delta) {
     m_fov += delta;
 }
 
-GPUGraphicsPipelineEx Renderer::CreatePipeline(const std::string& path) {
-    SDL_GPUColorTargetDescription color_target = {
-        .format      = m_render_target_format,
-        .blend_state = GenerateBlendState(BSC_ORDERED_TRANSPARENCY),
-    };
-    return std::move(GPUGraphicsPipelineEx::Create(path, {
-        .rasterizer_state = {
-            .cull_mode = SDL_GPU_CULLMODE_BACK,
-        },
-        .depth_stencil_state = {
-            .compare_op         = SDL_GPU_COMPAREOP_LESS,
-            .enable_depth_test  = true,
-            .enable_depth_write = true,
-        },
-        .target_info = {
-            .color_target_descriptions = &color_target,
-            .num_color_targets         = 1,
-            .depth_stencil_format      = m_depth_texture.GetFormat(),
-            .has_depth_stencil_target  = true,
-        }
-    }).value());
-}
-
-void Renderer::DrawObject(const RenderObject& object) {
+void Renderer::PushObject(const RenderObject& object) {
     m_objects.push_back(&object);
 }
 
@@ -96,7 +92,6 @@ void Renderer::ImGuiSection() {
 
 void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height) {
     m_depth_texture.Resize(width, height);
-    m_grid_pipeline.ReloadIfModified();
 
     mat4 projection = glm::perspective(glm::radians(m_fov), (float)width / height, m_near, m_far);
     mat4 view = m_camera.GetViewMatrix();
@@ -106,34 +101,30 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     // Objects
     for (auto object : m_objects) {
         // Pipeline
-        SDL_BindGPUGraphicsPipeline(render_pass, object->pipeline->Get());
+        SDL_BindGPUGraphicsPipeline(render_pass, m_object_pipeline->Get());
 
         // Uniforms
         mat4 mvp = projection * view * object->transform;
-        object->pipeline->PushVSUniform(command_buffer, "MVP", mvp);
+        m_object_pipeline->PushVSUniform(command_buffer, "MVP", mvp);
 
-        // Samplers
-        std::inplace_vector<GPUSamplerBinding, 8> sampler_bindings;
-        for (const auto& texture : object->model.textures) {
-            sampler_bindings.push_back({ .texture = texture, .sampler = m_sampler });
-        }
-        BindGPUFragmentSamplers(render_pass, sampler_bindings);
+        // Sampler
+        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = object->model->texture, .sampler = m_object_sampler});
 
         // Vertex and index buffers
-        BindVertexAndIndexBuffers(render_pass, object->model.vertex_buffer, object->model.index_buffer);
+        BindVertexAndIndexBuffers(render_pass, object->model->vertex_buffer, object->model->index_buffer);
 
-        SDL_DrawGPUIndexedPrimitives(render_pass, object->model.index_count, 1, 0, 0, 0);
+        SDL_DrawGPUIndexedPrimitives(render_pass, object->model->indices_num, 1, 0, 0, 0);
     }
 
     // Grid
-    m_grid_pipeline.PushFSUniform(command_buffer, "Camera", GridFSCamera{
+    m_grid_pipeline->PushFSUniform(command_buffer, "Camera", GridFSCamera{
         .inv_view_proj = glm::inverse(projection * view),
         .view_proj     = projection * view,
         .camera_pos    = m_camera.GetPosition(),
         .resolution    = vec2(width, height)
     });
-    m_grid_pipeline.PushFSUniform(command_buffer, "Settings", m_grid_settings);
-    SDL_BindGPUGraphicsPipeline(render_pass, m_grid_pipeline.Get());
+    m_grid_pipeline->PushFSUniform(command_buffer, "Settings", m_grid_settings);
+    SDL_BindGPUGraphicsPipeline(render_pass, m_grid_pipeline->Get());
     SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
 
     SDL_EndGPURenderPass(render_pass);

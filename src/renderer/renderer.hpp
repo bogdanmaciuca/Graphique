@@ -1,24 +1,22 @@
 #pragma once
 
+#include "asset/asset_manager.hpp"
 #include "camera.hpp"
 #include "core/helpers/gpu.hpp"
 #include "core/helpers/imgui.hpp"
-#include "model.hpp"
 
 struct RenderObject {
-    Model                  model;
-    GPUGraphicsPipelineEx* pipeline;
-    mat4                   transform;
+    const Model* model = nullptr;
+    mat4         transform;
 };
 
 struct Renderer {
-    Renderer(SDL_GPUTextureFormat render_target_format);
+    Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_target_format);
 
     void ProcessCameraInput(std::function<void(Camera& camera)> process_camera);
     void ModifyFOV(float delta);
 
-    GPUGraphicsPipelineEx CreatePipeline(const std::string& path);
-    void DrawObject(const RenderObject& object);
+    void PushObject(const RenderObject& object);
 
     void ImGuiSection();
     void RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height);
@@ -65,12 +63,13 @@ private:
         float point_fade_near  = 0.25f;
         float point_fade_far   = 3.0f;
     };
-    GridFSSettings        m_grid_settings;
-    GPUGraphicsPipelineEx m_grid_pipeline;
+    GridFSSettings                  m_grid_settings;
+    AssetRef<GPUGraphicsPipelineEx> m_grid_pipeline;
 
     // Models (per frame)
     std::vector<const RenderObject*> m_objects;
-    GPUSampler                       m_sampler;
+    AssetRef<GPUGraphicsPipelineEx>  m_object_pipeline;
+    GPUSampler                       m_object_sampler;
 
 };
 

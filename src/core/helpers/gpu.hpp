@@ -48,13 +48,12 @@ using  ShaderDefine       = std::pair<std::string, std::string>;
 using  ShaderDefineVector = std::vector<ShaderDefine>;
 std::optional<GPUBuffer> CreateGPUBuffer(const SDL_GPUBufferCreateInfo& create_info);
 std::optional<GPUComputePipeline> CreateGPUComputePipeline(const SDL_GPUComputePipelineCreateInfo& create_info);
-std::optional<GPUComputePipeline> CreateGPUComputePipeline(const std::string& path, ShaderDefineVector defines = {}, ReflectionData* reflection = nullptr);
+std::optional<GPUComputePipeline> CreateGPUComputePipeline(const std::string& shader_source, ShaderDefineVector defines = {}, ReflectionData* reflection = nullptr);
 std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(const SDL_GPUGraphicsPipelineCreateInfo& create_info);
 std::optional<GPUSampler> CreateGPUSampler(const SDL_GPUSamplerCreateInfo& create_info);
-std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines = {});
-std::optional<GPUShader> CreateGPUShader(const std::string& path, const ShaderDefineVector& defines = {}, ReflectionData* reflection = nullptr);
-std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, ReflectionData* reflection = nullptr);
-std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, ReflectionData* reflection = nullptr);
+std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info);
+std::optional<GPUShader> CreateGPUShaderFragment(const std::string& shader_source, ReflectionData* reflection = nullptr, const ShaderDefineVector& defines = {});
+std::optional<GPUShader> CreateGPUShaderVertex(const std::string& shader_source, ReflectionData* reflection = nullptr, const ShaderDefineVector& defines = {});
 std::optional<GPUTexture> CreateGPUTexture(const SDL_GPUTextureCreateInfo& create_info);
 std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(const SDL_GPUTransferBufferCreateInfo& create_info);
 
@@ -90,6 +89,11 @@ struct GPUSamplerBinding {
     const GPUSampler& sampler;
 };
 void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSamplerBinding> bindings);
+template<std::same_as<GPUSamplerBinding>... Ts>
+void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, Ts&&... ts) {
+    std::array bindings = { ts... };
+    BindGPUFragmentSamplers(render_pass, bindings);
+}
 
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
@@ -99,24 +103,37 @@ template<typename T>
 struct GPUResourceEx {
     bool IsValid() const { return (bool)m_res; }
     [[nodiscard]] auto Get() const { return m_res.get(); }
-
+    [[nodiscard]] auto& GetUnique() { return m_res; }
+    [[nodiscard]] const auto& GetUnique() const { return m_res; }
 protected:
     void Set(T&& resource) { m_res = std::move(resource); }
 
     T m_res;
 };
 
+struct GPUStorageTextureRWBinding {
+    GPUTexture& texture;
+    u32  mip_level = 0;
+    u32  layer     = 0;
+    bool cycle     = false;
+};
+
+struct GPUStorageBufferRWBinding {
+    GPUBuffer& buffer;
+    bool cycle = false;
+};
+
 struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
     static std::optional<GPUComputePipelineEx> Create(
-        const std::string& path,
-        const ShaderDefineVector& defines
+        const std::string& shader_source,
+        const ShaderDefineVector& defines = {}
     );
 
-    bool ReloadIfModified();
+    bool Recreate(const std::string& shader_source);
     void SetBindings(
-        std::span<const SDL_GPUStorageTextureReadWriteBinding> textures,
-        std::span<const SDL_GPUStorageBufferReadWriteBinding> buffers);
-    bool SetDefines(ShaderDefineVector defines, bool rebuild = true);
+        std::span<const GPUStorageTextureRWBinding> textures,
+        std::span<const GPUStorageBufferRWBinding> buffers);
+    void SetDefines(ShaderDefineVector defines);
     void DispatchAsPass(SDL_GPUCommandBuffer* command_buffer, u32 work_x, u32 work_y, u32 work_z) const;
 
     void PushUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const void* ptr, size_t size) const;
@@ -125,15 +142,10 @@ struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
         PushUniform(command_buffer, name, &value, sizeof(T));
     }
 private:
-    bool RebuildPipeline();
+    std::flat_map<std::string, u32> uniform_bindings;
 
-    std::unordered_map<std::string, u32> uniform_bindings;
-
-    std::string                     m_path;
-    std::filesystem::file_time_type m_last_write_time;
-
-    std::vector<SDL_GPUStorageTextureReadWriteBinding> m_texture_bindings;
-    std::vector<SDL_GPUStorageBufferReadWriteBinding>  m_buffer_bindings;
+    std::inplace_vector<GPUStorageTextureRWBinding, 8> m_texture_bindings;
+    std::inplace_vector<GPUStorageBufferRWBinding, 8>  m_buffer_bindings;
 
     ShaderDefineVector m_defines;
 
@@ -147,11 +159,12 @@ struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
     // of `SDL_GPUGraphicsPipelineCreateInfo` are automatically filled via
     // shader compilation/reflection.
     static std::optional<GPUGraphicsPipelineEx> Create(
-        const std::string& path,
-        const SDL_GPUGraphicsPipelineCreateInfo& create_info
+        const std::string& shader_source,
+        const SDL_GPUGraphicsPipelineCreateInfo& create_info,
+        const ShaderDefineVector& defines = {}
     );
 
-    bool ReloadIfModified();
+    bool Recreate(const std::string& shader_source);
 
     void PushVSUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const void* ptr, size_t size) const;
     template<typename T>
@@ -169,16 +182,13 @@ struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
     void BindIndexBuffers(std::initializer_list<GPUBuffer> buffers);
     void BindVertexAndIndexBuffers(const GPUBuffer& vertex_buffer, const GPUBuffer& index_buffer);
 private:
-    bool RebuildPipeline();
-
     std::unordered_map<std::string, u32> uniform_bindings_vs;
     std::unordered_map<std::string, u32> uniform_bindings_fs;
 
-    std::string m_path;
     SDL_GPUGraphicsPipelineCreateInfo m_create_info;
-    std::filesystem::file_time_type m_last_write_time;
     std::vector<SDL_GPUColorTargetDescription>  m_color_targets;
     std::vector<SDL_GPUVertexBufferDescription> m_vertex_buffers;
+    ShaderDefineVector                          m_defines;
 };
 
 struct GPUTextureEx : GPUResourceEx<GPUTexture> {
@@ -257,6 +267,6 @@ struct ReflectionData {
     std::unordered_map<std::string, u32> uniform_bindings;
 };
 
-std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines);
+std::optional<std::vector<u32>> CompileShader(const std::string& shader_source, EShLanguage stage, const ShaderDefineVector& defines);
 std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code);
 

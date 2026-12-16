@@ -1,12 +1,10 @@
-#include "core/bit_set.hpp"
 #include "core/helpers/imgui.hpp"
 #include "core/helpers/gpu.hpp"
+#include "core/input.hpp"
 #include "core/log.hpp"
 #include "core/main_loop.hpp"
 #include "core/timer.hpp"
-#include "core/util.hpp"
 #include "renderer/renderer.hpp"
-#include "renderer/model_loader.hpp"
 
 constexpr int WND_W = 1200;
 constexpr int WND_H = 800;
@@ -21,22 +19,12 @@ int main() {
         .format = SDL_GetGPUSwapchainTextureFormat(g_device, g_window),
         .usage  = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
     }, true).value();
-
     ControlPanelAndScene control_panel_and_scene(scene_texture);
 
-    Renderer renderer(scene_texture.GetFormat());
+    AssetManager asset_manager;
+    Renderer renderer(asset_manager,scene_texture.GetFormat());
 
-    ModelLoader model_loader;
-    auto command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
-    Model model = model_loader.Load(command_buffer, "assets/models/pistollo.glb", {VA_POS, VA_NORMAL, VA_UV}).value();
-    SubmitGPUCommandBufferAndWait(command_buffer);
-
-    auto model_pipeline = renderer.CreatePipeline("shaders/model.glsl");
-    RenderObject render_object = {
-        .model     = std::move(model),
-        .pipeline  = &model_pipeline,
-        .transform = mat4(1.0f)
-    };
+    AssetRef<Model> model = asset_manager.LoadModel("assets/models/pistollo.glb").value();
 
     MainLoop({
         .on_event = [&](const SDL_Event& event) -> bool {
@@ -57,7 +45,7 @@ int main() {
             u32 swapchain_width,
             u32 swapchain_height
         ) {
-            model_pipeline.ReloadIfModified();
+            asset_manager.ReloadAssetsIfModified();
 
             if (control_panel_and_scene.SceneIsFocused() && !ImGuizmo::IsUsingAny()) {
                 renderer.ProcessCameraInput([&](Camera& cam) {
@@ -85,7 +73,13 @@ int main() {
             control_panel_and_scene.EndControlPanel();
 
             control_panel_and_scene.BeginScene();
-            renderer.DrawObject(render_object);
+
+            RenderObject render_object = {
+                .model     = &model.Get(),
+                .transform = mat4(1.0f)
+            };
+            renderer.PushObject(render_object);
+
             renderer.RenderFrame(
                 command_buffer,
                 scene_texture.Get(),

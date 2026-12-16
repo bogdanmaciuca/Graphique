@@ -1,15 +1,4 @@
-#include "util.hpp"
-
-std::string ReadFile(const std::string& path) {
-    std::ifstream file(path, std::ios::in | std::ios::binary);
-    assert(file.is_open());
-
-    std::ostringstream ss;
-    ss << file.rdbuf();
-    assert(!file.bad());
-
-    return ss.str();
-}
+#include "input.hpp"
 
 vec2 GetMouseDelta() {
     static bool has_last_position = false;
@@ -34,4 +23,5 @@ bool LeftMouseButtonDown() {
     auto flags = SDL_GetMouseState(nullptr, nullptr);
     return flags & SDL_BUTTON_LMASK;
 }
+
 

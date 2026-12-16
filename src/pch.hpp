@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <flat_map>
 #include <format>
 #include <fstream>
 #include <functional>

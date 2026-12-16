@@ -1,0 +1,161 @@
+#include "model.hpp"
+
+#include "core/log.hpp"
+
+std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx& transfer_buffer) {
+    Assimp::Importer importer;
+    u32 flags = aiProcess_PreTransformVertices;
+
+    const aiScene* scene = importer.ReadFile(path.c_str(), flags);
+    if (!scene) {
+        LogError("Could not load model '{}'", path);
+        return std::nullopt;
+    }
+
+    assert(scene->mNumMeshes == 1 && "Only 1 mesh per model is supported");
+    aiMesh* mesh = scene->mMeshes[0];
+
+    assert(mesh->GetNumUVChannels() <= 1 && "At most 1 UV channel is supported");
+    assert(mesh->HasFaces());
+
+    if (!mesh->HasPositions()) {
+        LogError("'{}': Positions required but not found", path);
+        return std::nullopt;
+    }
+    if (!mesh->HasNormals()) {
+        LogError("'{}': Normals required but not found", path);
+        return std::nullopt;
+    }
+    if (!mesh->HasTextureCoords(0)) {
+        LogError("'{}': UVs required but not found", path);
+        return std::nullopt;
+    }
+
+    std::vector<Vertex> vertices(mesh->mNumVertices);
+    for (int i = 0; i < mesh->mNumVertices; i++) {
+        vertices[i] = Vertex{
+            .pos    = vec3(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z),
+            .normal = vec3(mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z),
+            .uv     = vec2(mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y),
+        };
+    }
+
+    std::vector<u32> indices;
+    indices.reserve(mesh->mNumFaces * 3);
+    for (int i = 0; i < mesh->mNumFaces; i++) {
+        const aiFace& face = mesh->mFaces[i];
+        assert(face.mNumIndices == 3 && "Models must be triangulated!");
+        for (int j = 0; j < 3; j++) {
+            indices.push_back(face.mIndices[j]);
+        }
+    }
+
+    Model model;
+
+    // Vertex buffer
+    auto vertex_buffer_opt = CreateGPUBuffer({
+        .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
+        .size  = static_cast<u32>(vertices.size() * sizeof(Vertex))
+    });
+    if (!vertex_buffer_opt) {
+        LogError("Could not create vertex buffer for model '{}'", path);
+        return std::nullopt;
+    }
+    model.vertex_buffer = std::move(vertex_buffer_opt.value());
+
+    // Index buffer
+    auto index_buffer_opt = CreateGPUBuffer({
+        .usage = SDL_GPU_BUFFERUSAGE_INDEX,
+        .size  = static_cast<u32>(indices.size() * sizeof(u32))
+    });
+    if (!index_buffer_opt) {
+        LogError("Could not create index buffer for model '{}'", path);
+        return std::nullopt;
+    }
+    model.index_buffer = std::move(index_buffer_opt.value());
+
+    // Texture
+    std::vector<byte> decoded_texture;
+    const void*       texture_data   = nullptr;
+    u32               texture_width  = 0;
+    u32               texture_height = 0;
+    u32               texture_size   = 0;
+
+    if (scene->mNumTextures > 0) {
+        aiTexture* ai_texture = scene->mTextures[0];
+
+        texture_data   = ai_texture->pcData;
+        texture_width  = ai_texture->mWidth;
+        texture_height = ai_texture->mHeight;
+        texture_size   = texture_width * texture_height * sizeof(aiTexel);
+        SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+
+        if (ai_texture->mHeight == 0) {
+            stbi_set_flip_vertically_on_load(true);
+            int decoded_width, decoded_height, channels;
+            stbi_uc* decoded = stbi_load_from_memory(
+                reinterpret_cast<const stbi_uc*>(ai_texture->pcData),
+                static_cast<int>(ai_texture->mWidth),
+                &decoded_width, &decoded_height, &channels, 4
+            );
+            if (!decoded) {
+                LogError("Could not decode embedded texture: {}", stbi_failure_reason());
+                return std::nullopt;
+            }
+
+            decoded_texture.assign(decoded, decoded + decoded_width * decoded_height * 4);
+            stbi_image_free(decoded);
+
+            texture_data   = decoded_texture.data();
+            texture_width  = decoded_width;
+            texture_height = decoded_height;
+            texture_size   = texture_width * texture_height * 4;
+            format         = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        }
+
+        auto texture_opt = CreateGPUTexture({
+            .type   = SDL_GPU_TEXTURETYPE_2D,
+            .format = format,
+            .usage  = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            .width  = texture_width,
+            .height = texture_height,
+        });
+        if (!texture_opt) {
+            LogError("Could not create GPU texture from embedded texture data");
+            return std::nullopt;
+        }
+        model.texture = std::move(texture_opt.value());
+    }
+
+    std::vector<GPUTransferBufferEx::CopyOp> copies = {
+        GPUTransferBufferEx::ToBuffer(vertices.data(), vertices.size() * sizeof(Vertex), model.vertex_buffer),
+        GPUTransferBufferEx::ToBuffer(indices.data(), indices.size() * sizeof(u32), model.index_buffer),
+    };
+    if (model.texture) {
+        copies.push_back(GPUTransferBufferEx::ToTexture(
+            texture_data,
+            texture_size,
+            model.texture,
+            {
+                .w = texture_width,
+                .h = texture_height,
+                .d = 1,
+            },
+            0, 0, sizeof(aiTexel)
+        ));
+    }
+
+    SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
+    if (!transfer_buffer.CopyAndUpload(command_buffer, copies)) {
+        LogError("Could not upload model '{}' data to the GPU", path);
+        SDL_CancelGPUCommandBuffer(command_buffer);
+        return std::nullopt;
+    }
+    SubmitGPUCommandBufferAndWait(command_buffer);
+
+    model.indices_num = static_cast<u32>(indices.size());
+
+    return model;
+}
+
+

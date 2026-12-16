@@ -1,7 +1,6 @@
 #include "gpu.hpp"
 
 #include "core/log.hpp"
-#include "core/util.hpp"
 
 namespace {
     u32 VertexElementFormatSize(SDL_GPUVertexElementFormat format) {
@@ -47,11 +46,11 @@ std::optional<GPUComputePipeline> CreateGPUComputePipeline(const SDL_GPUComputeP
 }
 
 std::optional<GPUComputePipeline> CreateGPUComputePipeline(
-    const std::string& path,
+    const std::string& shader_source,
     ShaderDefineVector defines,
     ReflectionData* reflection
 ) {
-    std::optional<std::vector<u32>> code = CompileShader(path, EShLangCompute, defines);
+    std::optional<std::vector<u32>> code = CompileShader(shader_source, EShLangCompute, defines);
     if (!code) {
         return std::nullopt;
     }
@@ -96,7 +95,7 @@ std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(const SDL_GPUGraphi
     return GPUGraphicsPipeline(pipeline);
 }
 
-std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines) {
+std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info) {
     auto shader = SDL_CreateGPUShader(g_device, &create_info);
     if (shader == nullptr) {
         LogError("Failed to create GPU shader: {}", SDL_GetError());
@@ -105,28 +104,10 @@ std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_i
     return GPUShader(shader);
 }
 
-std::optional<GPUShader> CreateGPUShader(
-    const std::string& path,
-    const ShaderDefineVector& defines,
-    ReflectionData* reflection
-) {
-    SDL_GPUShaderStage sdl_stage;
-    EShLanguage glslang_stage;
-
-    if (path.ends_with(".vert")) {
-        return CreateGPUShaderVertex(path, reflection);
-    }
-    else if (path.ends_with(".frag")) {
-        return CreateGPUShaderFragment(path, reflection);
-    }
-    else {
-        LogError("Cannot deduce shader type from this extension: {}", path);
-        return std::nullopt;
-    }
-}
-
-std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, ReflectionData* reflection) {
-    std::optional<std::vector<u32>> code = CompileShader(path, EShLangVertex, {{"VS", ""}});
+std::optional<GPUShader> CreateGPUShaderVertex(const std::string& shader_source, ReflectionData* reflection, const ShaderDefineVector& defines) {
+    ShaderDefineVector all_defines = defines;
+    all_defines.emplace_back("VS", "");
+    std::optional<std::vector<u32>> code = CompileShader(shader_source, EShLangVertex, all_defines);
     if (!code) {
         return std::nullopt;
     }
@@ -160,8 +141,10 @@ std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, Reflecti
     return shader;
 }
 
-std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, ReflectionData* reflection) {
-    std::optional<std::vector<u32>> code = CompileShader(path, EShLangFragment, {{"FS", ""}});
+std::optional<GPUShader> CreateGPUShaderFragment(const std::string& shader_source, ReflectionData* reflection, const ShaderDefineVector& defines) {
+    ShaderDefineVector all_defines = defines;
+    all_defines.emplace_back("FS", "");
+    std::optional<std::vector<u32>> code = CompileShader(shader_source, EShLangFragment, all_defines);
     if (!code) {
         return std::nullopt;
     }
@@ -330,53 +313,55 @@ void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSample
 // functionality
 //
 std::optional<GPUComputePipelineEx> GPUComputePipelineEx::Create(
-    const std::string& path,
+    const std::string& shader_source,
     const ShaderDefineVector& defines
 ) {
     GPUComputePipelineEx pipeline;
-    pipeline.m_path = path;
-
-    std::error_code ec;
-    pipeline.m_last_write_time = std::filesystem::last_write_time(path, ec);
-    if (ec) {
-        LogError("Failed to stat shader file {}: {}", path, ec.message());
-        return std::nullopt;
-    }
-
     pipeline.m_defines = defines;
-    if (!pipeline.RebuildPipeline()) {
+    if (!pipeline.Recreate(shader_source)) {
         return std::nullopt;
     }
     return pipeline;
 }
 
-bool GPUComputePipelineEx::ReloadIfModified() {
-    std::error_code ec;
-    auto current = std::filesystem::last_write_time(m_path, ec);
-    if (ec) {
+bool GPUComputePipelineEx::Recreate(const std::string& shader_source) {
+    ReflectionData reflection{};
+    std::optional<GPUComputePipeline> new_pipeline = CreateGPUComputePipeline(
+        shader_source, m_defines, &reflection);
+
+    if (!new_pipeline) {
         return false;
     }
-    if (current == m_last_write_time) {
-        return true;
+
+    Set(std::move(*new_pipeline));
+
+    uniform_bindings.clear();
+    for (const auto& [name, binding] : reflection.uniform_bindings) {
+        uniform_bindings.emplace(name, binding);
     }
 
-    m_last_write_time = current;
-    return RebuildPipeline();
+    m_thread_count_x = reflection.threadcount_x;
+    m_thread_count_y = reflection.threadcount_y;
+    m_thread_count_z = reflection.threadcount_z;
+
+    return true;
 }
 
 void GPUComputePipelineEx::SetBindings(
-    std::span<const SDL_GPUStorageTextureReadWriteBinding> textures,
-    std::span<const SDL_GPUStorageBufferReadWriteBinding> buffers) {
-    m_texture_bindings.assign(textures.begin(), textures.end());
-    m_buffer_bindings.assign(buffers.begin(), buffers.end());
+    std::span<const GPUStorageTextureRWBinding> textures,
+    std::span<const GPUStorageBufferRWBinding> buffers) {
+    m_texture_bindings.clear();
+    for (const auto& texture : textures) {
+        m_texture_bindings.push_back(texture);
+    }
+    m_buffer_bindings.clear();
+    for (const auto& buffer : buffers) {
+        m_buffer_bindings.push_back(buffer);
+    }
 }
 
-bool GPUComputePipelineEx::SetDefines(ShaderDefineVector defines, bool rebuild) {
-    m_defines = defines;
-    if (rebuild) {
-        return RebuildPipeline();
-    }
-    return true;
+void GPUComputePipelineEx::SetDefines(ShaderDefineVector defines) {
+    m_defines = std::move(defines);
 }
 
 void GPUComputePipelineEx::DispatchAsPass(
@@ -388,10 +373,30 @@ void GPUComputePipelineEx::DispatchAsPass(
         return;
     }
 
+    std::inplace_vector<SDL_GPUStorageTextureReadWriteBinding, 8> sdl_texture_bindings;
+    sdl_texture_bindings.reserve(m_texture_bindings.size());
+    for (const auto& binding : m_texture_bindings) {
+        sdl_texture_bindings.push_back(SDL_GPUStorageTextureReadWriteBinding{
+            .texture   = binding.texture.get(),
+            .mip_level = binding.mip_level,
+            .layer     = binding.layer,
+            .cycle     = binding.cycle,
+        });
+    }
+
+    std::inplace_vector<SDL_GPUStorageBufferReadWriteBinding, 8> sdl_buffer_bindings;
+    sdl_buffer_bindings.reserve(m_buffer_bindings.size());
+    for (const auto& binding : m_buffer_bindings) {
+        sdl_buffer_bindings.push_back(SDL_GPUStorageBufferReadWriteBinding{
+            .buffer = binding.buffer.get(),
+            .cycle  = binding.cycle,
+        });
+    }
+
     SDL_GPUComputePass* compute_pass = SDL_BeginGPUComputePass(
         command_buffer,
-        m_texture_bindings.data(), static_cast<Uint32>(m_texture_bindings.size()),
-        m_buffer_bindings.data(), static_cast<Uint32>(m_buffer_bindings.size())
+        sdl_texture_bindings.data(), static_cast<Uint32>(sdl_texture_bindings.size()),
+        sdl_buffer_bindings.data(), static_cast<Uint32>(sdl_buffer_bindings.size())
     );
     SDL_BindGPUComputePipeline(compute_pass, Get());
 
@@ -417,41 +422,14 @@ void GPUComputePipelineEx::PushUniform(
     SDL_PushGPUComputeUniformData(command_buffer, it->second, ptr, static_cast<Uint32>(size));
 }
 
-bool GPUComputePipelineEx::RebuildPipeline() {
-    ReflectionData reflection{};
-    std::optional<GPUComputePipeline> new_pipeline = CreateGPUComputePipeline(
-        m_path, m_defines, &reflection);
-
-    if (!new_pipeline) {
-        return false;
-    }
-
-    Set(std::move(*new_pipeline));
-
-    uniform_bindings = reflection.uniform_bindings;
-
-    m_thread_count_x = reflection.threadcount_x;
-    m_thread_count_y = reflection.threadcount_y;
-    m_thread_count_z = reflection.threadcount_z;
-
-    return true;
-}
-
 std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
-    const std::string& path,
-    const SDL_GPUGraphicsPipelineCreateInfo& create_info
+    const std::string& shader_source,
+    const SDL_GPUGraphicsPipelineCreateInfo& create_info,
+    const ShaderDefineVector& defines
 ) {
     GPUGraphicsPipelineEx pipeline;
-    pipeline.m_path = path;
-
-    std::error_code ec;
-    pipeline.m_last_write_time = std::filesystem::last_write_time(path, ec);
-    if (ec) {
-        LogError("Failed to stat shader file {}: {}", path, ec.message());
-        return std::nullopt;
-    }
-
     pipeline.m_create_info = create_info;
+    pipeline.m_defines = defines;
 
     if (create_info.target_info.num_color_targets > 0 && create_info.target_info.color_target_descriptions != nullptr) {
         pipeline.m_color_targets.assign(
@@ -462,21 +440,21 @@ std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
     pipeline.m_create_info.target_info.color_target_descriptions =
         pipeline.m_color_targets.empty() ? nullptr : pipeline.m_color_targets.data();
 
-    if (!pipeline.RebuildPipeline()) {
+    if (!pipeline.Recreate(shader_source)) {
         return std::nullopt;
     }
     return pipeline;
 }
 
-bool GPUGraphicsPipelineEx::RebuildPipeline() {
+bool GPUGraphicsPipelineEx::Recreate(const std::string& shader_source) {
     ReflectionData vs_refl{};
     ReflectionData fs_refl{};
-    std::optional<GPUShader> vs = CreateGPUShaderVertex(m_path, &vs_refl);
+    std::optional<GPUShader> vs = CreateGPUShaderVertex(shader_source, &vs_refl, m_defines);
     if (!vs) {
         return false;
     }
 
-    std::optional<GPUShader> fs = CreateGPUShaderFragment(m_path, &fs_refl);
+    std::optional<GPUShader> fs = CreateGPUShaderFragment(shader_source, &fs_refl, m_defines);
     if (!fs) {
         return false;
     }
@@ -556,20 +534,6 @@ void GPUGraphicsPipelineEx::PushFSUniform(
         return;
     }
     SDL_PushGPUFragmentUniformData(command_buffer, it->second, ptr, static_cast<Uint32>(size));
-}
-
-bool GPUGraphicsPipelineEx::ReloadIfModified() {
-    std::error_code ec;
-    auto current = std::filesystem::last_write_time(m_path, ec);
-    if (ec) {
-        return false;
-    }
-    if (current == m_last_write_time) {
-        return true;
-    }
-
-    m_last_write_time = current;
-    return RebuildPipeline();
 }
 
 std::optional<GPUTextureEx> GPUTextureEx::Create(const SDL_GPUTextureCreateInfo& create_info, bool lazy) {
@@ -796,7 +760,7 @@ bool GPUTransferBufferEx::CopyAndUpload(
 //
 // Shader utilities; mainly used internally
 //
-std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines) {
+std::optional<std::vector<u32>> CompileShader(const std::string& shader_source, EShLanguage stage, const ShaderDefineVector& defines) {
     // Initialize glslang on first call of CompileShader()
     static const bool glslang_initialized = glslang::InitializeProcess();
     if (!glslang_initialized) {
@@ -804,12 +768,7 @@ std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLangua
         return std::nullopt;
     }
 
-    std::optional<std::string> source = ReadFile(path);
-    if (!source) {
-        LogError("Failed to read shader file: {}", path);
-        return std::nullopt;
-    }
-    const char* c_source = source->c_str();
+    const char* c_source = shader_source.c_str();
 
     glslang::TShader shader(stage);
     shader.setStrings(&c_source, 1);
