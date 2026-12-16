@@ -38,7 +38,8 @@ struct AssetManager {
     std::optional<AssetRef<GPUGraphicsPipelineEx>> LoadGraphicsPipeline(
         const std::string& path,
         const SDL_GPUGraphicsPipelineCreateInfo& create_info,
-        const ShaderDefineVector& defines = {});
+        const ShaderDefineVector& defines = {},
+        bool vertex_input_rate_instance = false);
     std::optional<AssetRef<Model>> LoadModel(const std::string& path);
 
     void ReloadAssetsIfModified();

@@ -175,6 +175,9 @@ void GenerateImGuiFor(T& v) {
                 else if constexpr (IsOfType<vec3>(member)) {
                     ImGui::DragFloat3(label, &v.[:member:].x);
                 }
+                else if constexpr (IsOfType<bool>(member)) {
+                    ImGui::Checkbox(label, &v.[:member:]);
+                }
                 else {
                     static_assert(false, "No default ImGui representation for this type");
                 }

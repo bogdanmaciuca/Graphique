@@ -153,7 +153,8 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
     }
     SubmitGPUCommandBufferAndWait(command_buffer);
 
-    model.indices_num = static_cast<u32>(indices.size());
+    model.indices_num  = static_cast<u32>(indices.size());
+    model.vertices_num = static_cast<u32>(vertices.size());
 
     return model;
 }

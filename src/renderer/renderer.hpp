@@ -42,7 +42,7 @@ private:
         mat4 inv_view_proj;
         mat4 view_proj;
         vec3 camera_pos;
-        float padding;
+        f32  padding;
         vec2 resolution;
     };
     struct GridFSSettings {
@@ -54,7 +54,7 @@ private:
         float line_fade_far    = 6.4f;
 
         [[=IGIgnore]]
-        float padding;
+        f32 padding;
 
         [[=IGColor4]]
         vec4  point_color      = vec4(1);
@@ -66,10 +66,34 @@ private:
     GridFSSettings                  m_grid_settings;
     AssetRef<GPUGraphicsPipelineEx> m_grid_pipeline;
 
-    // Models (per frame)
+    // Objects
     std::vector<const RenderObject*> m_objects;
     AssetRef<GPUGraphicsPipelineEx>  m_object_pipeline;
     GPUSampler                       m_object_sampler;
+
+    struct ObjectNormalsVSCamera {
+        mat4 view_proj;
+        vec3 cam_pos;
+    };
+    struct ObjectNormalsVSSettings {
+        [[=IGIgnore]]
+        vec2 resolution;
+        [[=IGRange(0.0f, 5.0f)]]
+        f32  width  = 1.0f; // Pixels
+        [[=IGRange(0.0f, 0.5f)]]
+        f32  height = 0.1f; // World units
+    };
+    struct ObjectNormalsFSColor {
+        [[=IGColor3]]
+        vec3 color = vec3();
+    };
+
+    [[=IGEnable]]
+    bool                            m_draw_normals = true;
+    ObjectNormalsVSSettings         m_normals_settings;
+    ObjectNormalsFSColor            m_normals_color;
+    AssetRef<GPUGraphicsPipelineEx> m_object_normals_pipeline;
+
 
 };
 

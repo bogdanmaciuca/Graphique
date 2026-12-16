@@ -155,13 +155,17 @@ private:
 };
 
 struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
-    // The `vertex_shader`, `fragment_shader` and `vertex_input_state` fields
-    // of `SDL_GPUGraphicsPipelineCreateInfo` are automatically filled via
-    // shader compilation/reflection.
+    // The `vertex_shader` and `fragment_shader` fields of
+    // `SDL_GPUGraphicsPipelineCreateInfo` are automatically filled via shader
+    // compilation/reflection. If `create_info.vertex_input_state` contains any
+    // vertex buffer descriptions or vertex attributes, those are copied and
+    // used verbatim; otherwise the vertex input state is derived from vertex
+    // shader reflection.
     static std::optional<GPUGraphicsPipelineEx> Create(
         const std::string& shader_source,
         const SDL_GPUGraphicsPipelineCreateInfo& create_info,
-        const ShaderDefineVector& defines = {}
+        const ShaderDefineVector& defines = {},
+        bool vertex_input_rate_instance = false
     );
 
     bool Recreate(const std::string& shader_source);
@@ -185,9 +189,12 @@ private:
     std::unordered_map<std::string, u32> uniform_bindings_vs;
     std::unordered_map<std::string, u32> uniform_bindings_fs;
 
-    SDL_GPUGraphicsPipelineCreateInfo m_create_info;
+    SDL_GPUGraphicsPipelineCreateInfo          m_create_info;
     std::vector<SDL_GPUColorTargetDescription>  m_color_targets;
     std::vector<SDL_GPUVertexBufferDescription> m_vertex_buffers;
+    std::vector<SDL_GPUVertexAttribute>         m_vertex_attributes;
+    bool                                        m_explicit_vertex_input = false;
+    bool                                        m_vertex_input_rate_instance = false;
     ShaderDefineVector                          m_defines;
 };
 

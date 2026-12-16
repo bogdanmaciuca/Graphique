@@ -425,11 +425,13 @@ void GPUComputePipelineEx::PushUniform(
 std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
     const std::string& shader_source,
     const SDL_GPUGraphicsPipelineCreateInfo& create_info,
-    const ShaderDefineVector& defines
+    const ShaderDefineVector& defines,
+    bool vertex_input_rate_instance
 ) {
     GPUGraphicsPipelineEx pipeline;
     pipeline.m_create_info = create_info;
     pipeline.m_defines = defines;
+    pipeline.m_vertex_input_rate_instance = vertex_input_rate_instance;
 
     if (create_info.target_info.num_color_targets > 0 && create_info.target_info.color_target_descriptions != nullptr) {
         pipeline.m_color_targets.assign(
@@ -439,6 +441,24 @@ std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
     }
     pipeline.m_create_info.target_info.color_target_descriptions =
         pipeline.m_color_targets.empty() ? nullptr : pipeline.m_color_targets.data();
+
+    const SDL_GPUVertexInputState& input = create_info.vertex_input_state;
+    if (input.num_vertex_attributes > 0 || input.num_vertex_buffers > 0) {
+        pipeline.m_explicit_vertex_input = true;
+        if (input.num_vertex_buffers > 0 && input.vertex_buffer_descriptions != nullptr) {
+            pipeline.m_vertex_buffers.assign(
+                input.vertex_buffer_descriptions,
+                input.vertex_buffer_descriptions + input.num_vertex_buffers
+            );
+        }
+        if (input.num_vertex_attributes > 0 && input.vertex_attributes != nullptr) {
+            pipeline.m_vertex_attributes.assign(
+                input.vertex_attributes,
+                input.vertex_attributes + input.num_vertex_attributes
+            );
+        }
+    }
+    pipeline.m_create_info.vertex_input_state = {};
 
     if (!pipeline.Recreate(shader_source)) {
         return std::nullopt;
@@ -459,34 +479,47 @@ bool GPUGraphicsPipelineEx::Recreate(const std::string& shader_source) {
         return false;
     }
 
-    u32 pitch = 0;
-    for (const SDL_GPUVertexAttribute& attribute : vs_refl.vertex_attributes) {
-        pitch = std::max(pitch, attribute.offset + VertexElementFormatSize(attribute.format));
-    }
-
-    bool has_vertex_attributes = !vs_refl.vertex_attributes.empty();
-
-    m_vertex_buffers.clear();
-    if (has_vertex_attributes) {
-        m_vertex_buffers.push_back({
-            .slot               = 0,
-            .pitch              = pitch,
-            .input_rate         = SDL_GPU_VERTEXINPUTRATE_VERTEX,
-            .instance_step_rate = 0,
-        });
-    }
-
     m_create_info.target_info.color_target_descriptions =
         m_color_targets.empty() ? nullptr : m_color_targets.data();
 
     m_create_info.vertex_shader = vs->get();
     m_create_info.fragment_shader = fs->get();
-    m_create_info.vertex_input_state = {
-        .vertex_buffer_descriptions = m_vertex_buffers.empty() ? nullptr : m_vertex_buffers.data(),
-        .num_vertex_buffers         = static_cast<Uint32>(m_vertex_buffers.size()),
-        .vertex_attributes          = has_vertex_attributes ? vs_refl.vertex_attributes.data() : nullptr,
-        .num_vertex_attributes      = has_vertex_attributes ? static_cast<Uint32>(vs_refl.vertex_attributes.size()) : 0u,
-    };
+
+    if (m_explicit_vertex_input) {
+        m_create_info.vertex_input_state = {
+            .vertex_buffer_descriptions = m_vertex_buffers.empty() ? nullptr : m_vertex_buffers.data(),
+            .num_vertex_buffers         = static_cast<Uint32>(m_vertex_buffers.size()),
+            .vertex_attributes          = m_vertex_attributes.empty() ? nullptr : m_vertex_attributes.data(),
+            .num_vertex_attributes      = static_cast<Uint32>(m_vertex_attributes.size()),
+        };
+    }
+    else {
+        u32 pitch = 0;
+        for (const SDL_GPUVertexAttribute& attribute : vs_refl.vertex_attributes) {
+            pitch = std::max(pitch, attribute.offset + VertexElementFormatSize(attribute.format));
+        }
+
+        bool has_vertex_attributes = !vs_refl.vertex_attributes.empty();
+
+        m_vertex_buffers.clear();
+        if (has_vertex_attributes) {
+            m_vertex_buffers.push_back({
+                .slot               = 0,
+                .pitch              = pitch,
+                .input_rate         = m_vertex_input_rate_instance
+                    ? SDL_GPU_VERTEXINPUTRATE_INSTANCE
+                    : SDL_GPU_VERTEXINPUTRATE_VERTEX,
+                .instance_step_rate = 0,
+            });
+        }
+
+        m_create_info.vertex_input_state = {
+            .vertex_buffer_descriptions = m_vertex_buffers.empty() ? nullptr : m_vertex_buffers.data(),
+            .num_vertex_buffers         = static_cast<Uint32>(m_vertex_buffers.size()),
+            .vertex_attributes          = has_vertex_attributes ? vs_refl.vertex_attributes.data() : nullptr,
+            .num_vertex_attributes      = has_vertex_attributes ? static_cast<Uint32>(vs_refl.vertex_attributes.size()) : 0u,
+        };
+    }
 
     std::optional<GPUGraphicsPipeline> new_pipeline = CreateGPUGraphicsPipeline(
         m_create_info);

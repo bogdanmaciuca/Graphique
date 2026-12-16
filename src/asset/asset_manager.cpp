@@ -35,7 +35,8 @@ std::optional<AssetRef<GPUComputePipelineEx>> AssetManager::LoadComputePipeline(
 std::optional<AssetRef<GPUGraphicsPipelineEx>> AssetManager::LoadGraphicsPipeline(
     const std::string& path,
     const SDL_GPUGraphicsPipelineCreateInfo& create_info,
-    const ShaderDefineVector& defines
+    const ShaderDefineVector& defines,
+    bool vertex_input_rate_instance
 ) {
     auto shader_source_opt = ReadFile(path);
     if (!shader_source_opt) {
@@ -43,7 +44,8 @@ std::optional<AssetRef<GPUGraphicsPipelineEx>> AssetManager::LoadGraphicsPipelin
         return std::nullopt;
     }
 
-    auto pipeline_opt = GPUGraphicsPipelineEx::Create(*shader_source_opt, create_info, defines);
+    auto pipeline_opt = GPUGraphicsPipelineEx::Create(
+        *shader_source_opt, create_info, defines, vertex_input_rate_instance);
     if (!pipeline_opt) {
         LogError("Could not create graphics pipeline");
         return std::nullopt;

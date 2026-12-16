@@ -12,7 +12,7 @@ GPUContext::GPUContext(const std::string& title, int width, int height) {
         exit(1);
     }
 
-    g_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, FL_DEBUG, nullptr);
+    g_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, VX_DEBUG, nullptr);
     if (g_device == nullptr) {
         LogError("Could not create GPU device: {}. Exitting.", SDL_GetError());
         exit(1);

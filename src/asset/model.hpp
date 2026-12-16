@@ -11,7 +11,8 @@ struct Vertex {
 struct Model {
     GPUBuffer  vertex_buffer;
     GPUBuffer  index_buffer;
-    u32        indices_num = 0;
+    u32        indices_num  = 0;
+    u32        vertices_num = 0;
     GPUTexture texture;
 
     static std::optional<Model> Create(const std::string& path, GPUTransferBufferEx& transfer_buffer);
