@@ -79,6 +79,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(assimp)
 
 # Vendored libraries
+add_subdirectory(vendor/FastNoiseLite)
 add_subdirectory(vendor/imgui)
 add_subdirectory(vendor/imguizmo)
 add_subdirectory(vendor/stb)
@@ -99,15 +100,17 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 
 target_link_libraries(${PROJECT_NAME} PUBLIC
     SDL3::SDL3
+    assimp::assimp
     glm::glm
+    glslang::SPIRV
     glslang::glslang
     glslang::glslang-default-resource-limits
-    glslang::SPIRV
     spirv-reflect-static
+
+    FastNoiseLite
     imgui
     imguizmo
     stb
-    assimp::assimp
 )
 
 
