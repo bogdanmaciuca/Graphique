@@ -66,6 +66,9 @@ constexpr IGEnable_t IGEnable{};
 struct IGReadonly_t {};
 constexpr IGReadonly_t IGReadonly{};
 
+struct IGFlat_t {};
+constexpr IGFlat_t IGFlat{};
+
 struct IGRange {
     float min = 0.0f, max = 0.0f;
     float speed = 1.0f;
@@ -176,7 +179,11 @@ void GenerateImGuiFor(T& v, const char* section_label = nullptr) {
                 else {
                     if constexpr (std::meta::is_class_type(std::meta::type_of(member))) {
                         // If the member is itself a struct/class, call this function recursively on it too
-                        GenerateImGuiFor<HasAnnotation(member, IGIgnoreByDefault)>(v.[:member:], label);
+                        constexpr bool flat = HasAnnotation(member, IGFlat);
+                        GenerateImGuiFor<HasAnnotation(member, IGIgnoreByDefault)>(
+                            v.[:member:],
+                            flat ? nullptr : label
+                        );
                     }
                     else if constexpr (IsOfType<float>(member)) {
                         float min = 0.0f, max = 0.0f, speed = 1.0f;

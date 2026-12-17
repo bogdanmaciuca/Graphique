@@ -95,6 +95,17 @@ void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, Ts&&... ts) {
     BindGPUFragmentSamplers(render_pass, bindings);
 }
 
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::span<const std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot = 0
+);
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::initializer_list<std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot = 0
+);
+
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
 // functionality

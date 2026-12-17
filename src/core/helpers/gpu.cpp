@@ -308,6 +308,30 @@ void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSample
     SDL_BindGPUFragmentSamplers(render_pass, 0, sdl_bindings.data(), sdl_bindings.size());
 }
 
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::span<const std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot
+) {
+    std::inplace_vector<SDL_GPUTexture*, 8> sdl_textures;
+    for (const auto& ref : textures) {
+        sdl_textures.push_back(ref.get().get());
+    }
+    SDL_BindGPUFragmentStorageTextures(
+        render_pass, first_slot, sdl_textures.data(), sdl_textures.size());
+}
+
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::initializer_list<std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot
+) {
+    BindGPUFragmentStorageTextures(
+        render_pass,
+        std::span<const std::reference_wrapper<const GPUTexture>>(textures.begin(), textures.size()),
+        first_slot);
+}
+
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
 // functionality

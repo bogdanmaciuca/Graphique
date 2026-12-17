@@ -91,13 +91,14 @@ private:
         struct VSSettings {
             [[=IGIgnore]]
             vec2 resolution;
-            [[=IGRange(0.0f, 5.0f)]]
+            [[=IGRange(0.0, 5.0)]]
             f32  width  = 1.5f; // Pixels
-            [[=IGRange(0.0f, 0.2f)]]
+            [[=IGRange(0.0, 0.2)]]
             f32  height = 0.02f; // World units
         };
 
         bool       enable = false;
+        [[=IGFlat]]
         VSSettings settings;
         [[=IGColor4]]
         vec4       color = vec4(0.2, 0.95, 0.2, 0.5);
@@ -107,13 +108,22 @@ private:
     } m_normals;
 
     [[=IGEnable]]
-    struct Vertices {
+    struct Points {
         struct VSCamera {
             mat4 view_proj;
             vec3 cam_pos;
         };
 
+        struct VSSettings {
+            [[=IGIgnore]]
+            vec2 resolution;
+            [[=IGRange(0.0, 10.0)]]
+            float size = 3; // Pixels
+        };
+
         bool enable = false;
+        [[=IGFlat]]
+        VSSettings settings;
         [[=IGColor4]]
         vec4 color = vec4(0.2, 0.2, 0.95, 0.7);
 
