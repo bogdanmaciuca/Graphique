@@ -17,8 +17,6 @@ struct Renderer {
     void ModifyFOV(float delta);
 
     void PushObject(const RenderObject& object);
-
-    void ImGuiSection();
     void RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height);
 private:
     SDL_GPUTextureFormat m_render_target_format;
@@ -71,10 +69,6 @@ private:
     AssetRef<GPUGraphicsPipelineEx>  m_object_pipeline;
     GPUSampler                       m_object_sampler;
 
-    struct ObjectNormalsVSCamera {
-        mat4 view_proj;
-        vec3 cam_pos;
-    };
     struct ObjectNormalsVSSettings {
         [[=IGIgnore]]
         vec2 resolution;
@@ -89,9 +83,42 @@ private:
     };
 
     [[=IGEnable]]
-    bool                            m_draw_normals = false;
-    ObjectNormalsVSSettings         m_normals_settings;
-    ObjectNormalsFSColor            m_normals_color;
-    AssetRef<GPUGraphicsPipelineEx> m_object_normals_pipeline;
+    struct Normals {
+        struct VSCamera {
+            mat4 view_proj;
+            vec3 cam_pos;
+        };
+        struct VSSettings {
+            [[=IGIgnore]]
+            vec2 resolution;
+            [[=IGRange(0.0f, 5.0f)]]
+            f32  width  = 1.5f; // Pixels
+            [[=IGRange(0.0f, 0.2f)]]
+            f32  height = 0.02f; // World units
+        };
+
+        bool       enable = false;
+        VSSettings settings;
+        [[=IGColor4]]
+        vec4       color = vec4(0.2, 0.95, 0.2, 0.5);
+
+        [[=IGIgnore]]
+        AssetRef<GPUGraphicsPipelineEx> pipeline;
+    } m_normals;
+
+    [[=IGEnable]]
+    struct Vertices {
+        struct VSCamera {
+            mat4 view_proj;
+            vec3 cam_pos;
+        };
+
+        bool enable = false;
+        [[=IGColor4]]
+        vec4 color = vec4(0.2, 0.2, 0.95, 0.7);
+
+        [[=IGIgnore]]
+        AssetRef<GPUGraphicsPipelineEx> pipeline;
+    } m_points;
 };
 

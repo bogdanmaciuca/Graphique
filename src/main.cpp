@@ -69,7 +69,7 @@ int main() {
             imgui.NewFrame();
 
             control_panel_and_scene.BeginControlPanel();
-            renderer.ImGuiSection();
+            GenerateImGuiFor<true>(renderer, "Renderer");
             control_panel_and_scene.EndControlPanel();
 
             control_panel_and_scene.BeginScene();
