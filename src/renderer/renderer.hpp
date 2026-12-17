@@ -84,8 +84,8 @@ private:
         f32  height = 0.02f; // World units
     };
     struct ObjectNormalsFSColor {
-        [[=IGColor3]]
-        vec3 color = vec3(0.2, 0.95, 0.2);
+        [[=IGColor4]]
+        vec4 color = vec4(0.2, 0.95, 0.2, 0.5);
     };
 
     [[=IGEnable]]

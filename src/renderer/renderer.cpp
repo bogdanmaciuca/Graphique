@@ -50,7 +50,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
             .enable_depth_test  = true,
-            .enable_depth_write = true,
+            .enable_depth_write = false,
         },
         .target_info = {
             .color_target_descriptions = &color_target,
@@ -117,33 +117,30 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     auto render_pass = BeginGPURenderPass(command_buffer, texture, true, m_depth_texture.Get());
 
     // Objects
+    SDL_BindGPUGraphicsPipeline(render_pass, m_object_pipeline->Get());
     for (auto object : m_objects) {
-        // Pipeline
-        SDL_BindGPUGraphicsPipeline(render_pass, m_object_pipeline->Get());
-
-        // Uniforms
         mat4 mvp = projection * view * object->transform;
         m_object_pipeline->PushVSUniform(command_buffer, "MVP", mvp);
 
-        // Sampler
-        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = object->model->texture, .sampler = m_object_sampler});
-
-        // Vertex and index buffers
         BindVertexAndIndexBuffers(render_pass, object->model->vertex_buffer, object->model->index_buffer);
-
+        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = object->model->texture, .sampler = m_object_sampler});
         SDL_DrawGPUIndexedPrimitives(render_pass, object->model->indices_num, 1, 0, 0, 0);
 
-        // Normals
-        if (m_draw_normals) {
-            m_object_normals_pipeline->PushVSUniform(command_buffer, "Camera", ObjectNormalsVSCamera{
-                .view_proj  = projection * view,
-                .cam_pos    = m_camera.GetPosition(),
-            });
-            m_normals_settings.resolution = vec2(width, height);
-            m_object_normals_pipeline->PushVSUniform(command_buffer, "Settings", m_normals_settings);
+    }
+
+    // Object normals
+    if (m_draw_normals) {
+        SDL_BindGPUGraphicsPipeline(render_pass, m_object_normals_pipeline->Get());
+        m_object_normals_pipeline->PushVSUniform(command_buffer, "Camera", ObjectNormalsVSCamera{
+            .view_proj  = projection * view,
+            .cam_pos    = m_camera.GetPosition(),
+        });
+        m_normals_settings.resolution = vec2(width, height);
+        m_object_normals_pipeline->PushVSUniform(command_buffer, "Settings", m_normals_settings);
+        m_object_normals_pipeline->PushFSUniform(command_buffer, "Color", m_normals_color);
+
+        for (auto& object : m_objects) {
             m_object_normals_pipeline->PushVSUniform(command_buffer, "Model", object->transform);
-            m_object_normals_pipeline->PushFSUniform(command_buffer, "Color", m_normals_color);
-            SDL_BindGPUGraphicsPipeline(render_pass, m_object_normals_pipeline->Get());
             SDL_DrawGPUPrimitives(render_pass, 6, object->model->vertices_num, 0, 0);
         }
     }
