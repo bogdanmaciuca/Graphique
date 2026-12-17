@@ -134,11 +134,11 @@ consteval auto GetAnnotation(std::meta::info r) {
     return std::meta::extract<T>(annotations[0]);
 }
 
+// If no `section_label` is available, then submit ImGui commands without
+// enclosing section.
+// Otherwise, submit `TreeNodeEx` first and then `TreePop` at the end
 template<bool IgnoreByDefault = false, typename T>
 void GenerateImGuiFor(T& v, const char* section_label = nullptr) {
-    // If no `section_label` is available, then submit ImGui commands without
-    // enclosing section.
-    // Otherwise, submit `TreeNodeEx` first and then `TreePop` at the end
     ImGuiTreeNodeFlags flags =
         ImGuiTreeNodeFlags_Framed |
         ImGuiTreeNodeFlags_SpanAvailWidth;

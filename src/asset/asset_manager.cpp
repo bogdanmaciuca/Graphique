@@ -98,6 +98,9 @@ void AssetManager::ReloadAssetsIfModified() {
                 if (!pipeline.Recreate(*shader_source_opt)) {
                     LogError("Could not recreate compute pipeline '{}'", asset.path);
                 }
+                else {
+                    LogInfo("Hot-reloaded compute pipeline '{}'", asset.path);
+                }
             },
             [&](GPUGraphicsPipelineEx& pipeline) {
                 auto shader_source_opt = ReadFile(asset.path);
@@ -108,12 +111,18 @@ void AssetManager::ReloadAssetsIfModified() {
                 if (!pipeline.Recreate(*shader_source_opt)) {
                     LogError("Could not recreate graphics pipeline '{}'", asset.path);
                 }
+                else {
+                    LogInfo("Hot-reloaded graphics pipeline '{}'", asset.path);
+                }
             },
             [&](Model& model) {
                 auto model_opt = Model::Create(asset.path, m_transfer_buffer);
                 if (!model_opt) {
                     LogError("Could not reload model '{}'", asset.path);
                     return;
+                }
+                else {
+                    LogInfo("Hot-reloaded model '{}'", asset.path);
                 }
                 model = std::move(*model_opt);
             },
