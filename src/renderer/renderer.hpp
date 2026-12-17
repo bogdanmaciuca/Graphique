@@ -79,21 +79,19 @@ private:
         [[=IGIgnore]]
         vec2 resolution;
         [[=IGRange(0.0f, 5.0f)]]
-        f32  width  = 1.0f; // Pixels
-        [[=IGRange(0.0f, 0.5f)]]
-        f32  height = 0.1f; // World units
+        f32  width  = 1.5f; // Pixels
+        [[=IGRange(0.0f, 0.2f)]]
+        f32  height = 0.02f; // World units
     };
     struct ObjectNormalsFSColor {
         [[=IGColor3]]
-        vec3 color = vec3();
+        vec3 color = vec3(0.2, 0.95, 0.2);
     };
 
     [[=IGEnable]]
-    bool                            m_draw_normals = true;
+    bool                            m_draw_normals = false;
     ObjectNormalsVSSettings         m_normals_settings;
     ObjectNormalsFSColor            m_normals_color;
     AssetRef<GPUGraphicsPipelineEx> m_object_normals_pipeline;
-
-
 };
 

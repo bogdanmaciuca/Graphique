@@ -22,12 +22,12 @@ layout(set = 1, binding = 2) uniform Model {
 };
 
 const vec2 quad_corners[6] = vec2[](
-    vec2(-0.5, -0.5),
-    vec2( 0.5, -0.5),
-    vec2( 0.5,  0.5),
-    vec2(-0.5, -0.5),
-    vec2( 0.5,  0.5),
-    vec2(-0.5,  0.5)
+    vec2(-0.5, 0.0),
+    vec2( 0.5, 0.0),
+    vec2( 0.5, 1.0),
+    vec2(-0.5, 0.0),
+    vec2( 0.5, 1.0),
+    vec2(-0.5, 1.0)
 );
 
 void main() {

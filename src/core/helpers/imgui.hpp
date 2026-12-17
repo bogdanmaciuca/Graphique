@@ -71,7 +71,7 @@ struct IGRange {
         min(min), max(max), speed(speed)
     {
         if (speed == 0.0f) {
-            speed = abs(max - min) / 100.0f;
+            speed = abs(max - min) / 200.0f;
         }
     }
 };
