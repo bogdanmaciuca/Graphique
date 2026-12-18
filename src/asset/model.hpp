@@ -16,5 +16,6 @@ struct Model {
     GPUTexture texture;
 
     static std::optional<Model> Create(const std::string& path, GPUTransferBufferEx& transfer_buffer);
+    static std::optional<Model> Create(u32 vertex_buffer_size, u32 index_buffer_size);
 };
 

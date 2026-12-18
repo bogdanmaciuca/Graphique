@@ -3,6 +3,8 @@
 #include "core/log.hpp"
 
 std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx& transfer_buffer) {
+    assert(transfer_buffer.IsMapped());
+
     Assimp::Importer importer;
     u32 flags = aiProcess_PreTransformVertices;
 
@@ -127,31 +129,9 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
         model.texture = std::move(texture_opt.value());
     }
 
-    std::vector<GPUTransferBufferEx::CopyOp> copies = {
-        GPUTransferBufferEx::ToBuffer(vertices.data(), vertices.size() * sizeof(Vertex), model.vertex_buffer),
-        GPUTransferBufferEx::ToBuffer(indices.data(), indices.size() * sizeof(u32), model.index_buffer),
-    };
-    if (model.texture) {
-        copies.push_back(GPUTransferBufferEx::ToTexture(
-            texture_data,
-            texture_size,
-            model.texture,
-            {
-                .w = texture_width,
-                .h = texture_height,
-                .d = 1,
-            },
-            0, 0, sizeof(aiTexel)
-        ));
-    }
-
-    SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
-    if (!transfer_buffer.CopyAndUpload(command_buffer, copies)) {
-        LogError("Could not upload model '{}' data to the GPU", path);
-        SDL_CancelGPUCommandBuffer(command_buffer);
-        return std::nullopt;
-    }
-    SubmitGPUCommandBufferAndWait(command_buffer);
+    transfer_buffer.StageBuffer(model.vertex_buffer, vertices);
+    transfer_buffer.StageBuffer(model.index_buffer, indices);
+    transfer_buffer.StageTexture(model.texture, texture_data, texture_size, texture_width, texture_height);
 
     model.indices_num  = static_cast<u32>(indices.size());
     model.vertices_num = static_cast<u32>(vertices.size());
@@ -159,4 +139,28 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
     return model;
 }
 
+std::optional<Model> Model::Create(u32 vertex_buffer_size, u32 index_buffer_size) {
+    Model model;
 
+    auto vertex_buffer_opt = CreateGPUBuffer({
+        .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
+        .size  = vertex_buffer_size
+    });
+    if (!vertex_buffer_opt) {
+        LogError("Could not create GPU vertex buffer for model");
+        return std::nullopt;
+    }
+    model.vertex_buffer = std::move(*vertex_buffer_opt);
+
+    auto index_buffer_opt = CreateGPUBuffer({
+        .usage = SDL_GPU_BUFFERUSAGE_INDEX,
+        .size  = index_buffer_size
+    });
+    if (!index_buffer_opt) {
+        LogError("Could not create GPU index buffer for model");
+        return std::nullopt;
+    }
+    model.index_buffer = std::move(*index_buffer_opt);
+
+    return model;
+}

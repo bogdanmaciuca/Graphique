@@ -678,141 +678,109 @@ std::optional<GPUTransferBufferEx> GPUTransferBufferEx::Create(
     return transfer_buffer;
 }
 
-bool GPUTransferBufferEx::EnsureSize(u32 new_size) {
-    if (new_size > m_create_info.size) {
-        m_create_info.size = new_size;
-        auto new_transfer_buffer = CreateGPUTransferBuffer(m_create_info);
-        if (!new_transfer_buffer) {
-            LogError("Could not resize transfer buffer to new size {}", new_size);
-            return false;
-        }
-        m_res = std::move(new_transfer_buffer.value());
-    }
-    return true;
-}
-
-void GPUTransferBufferEx::Copy(void* ptr, size_t size, bool cycle) {
-    assert(m_res);
-
-    void* mem = SDL_MapGPUTransferBuffer(g_device, m_res.get(), cycle);
-    memcpy(mem, ptr, size);
-    SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
-}
-
-GPUTransferBufferEx::CopyOp GPUTransferBufferEx::ToBuffer(
-    const void* src,
-    u32 size,
-    const GPUBuffer& dst
-) {
-    return BufferCopy{
-        .src_ptr    = src,
-        .src_size   = size,
-        .dst_buffer = &dst,
-    };
-}
-
-GPUTransferBufferEx::CopyOp GPUTransferBufferEx::ToTexture(
-    const void* src,
-    u32 size,
-    const GPUTexture& dst,
-    const SDL_GPUTextureRegion& region,
-    u32 pixels_per_row,
-    u32 rows_per_layer,
-    u32 texel_size
-) {
-    return TextureCopy{
-        .src_ptr        = src,
-        .src_size       = size,
-        .dst_texture    = &dst,
-        .region         = region,
-        .pixels_per_row = pixels_per_row,
-        .rows_per_layer = rows_per_layer,
-        .texel_size     = texel_size,
-    };
-}
-
-namespace {
-u32 AlignUp(u32 value, u32 alignment) {
-    return (value + alignment - 1) / alignment * alignment;
-}
-}
-
-bool GPUTransferBufferEx::CopyAndUpload(
-    SDL_GPUCommandBuffer* command_buffer,
-    std::span<const CopyOp> copies,
-    bool cycle
-) {
-    // Lay out each copy in the transfer buffer, respecting per-copy alignment
-    struct Staged {
-        const CopyOp* copy;
-        u32           offset;
-    };
-    std::vector<Staged> staged;
-    staged.reserve(copies.size());
-
-    u32 total_size = 0;
-    for (const auto& copy : copies) {
-        u32 alignment = std::visit(overloaded{
-            [](const BufferCopy&) { return 4u; },
-            [](const TextureCopy& c) { return std::max(4u, c.texel_size); }
-        }, copy);
-
-        u32 src_size = std::visit([](const auto& c) { return c.src_size; }, copy);
-
-        total_size = AlignUp(total_size, alignment);
-        staged.push_back({ &copy, total_size });
-        total_size += src_size;
-    }
-
-    if (!EnsureSize(total_size)) {
+bool GPUTransferBufferEx::Map(bool cycle) {
+    m_mapped_mem = SDL_MapGPUTransferBuffer(g_device, Get(), cycle);
+    if (m_mapped_mem == nullptr) {
         return false;
     }
-
-    // Stage the CPU data into the transfer buffer
-    void* mem = SDL_MapGPUTransferBuffer(g_device, m_res.get(), cycle);
-    for (const auto& s : staged) {
-        std::visit([&](const auto& c) {
-            memcpy((byte*)mem + s.offset, c.src_ptr, c.src_size);
-        }, *s.copy);
-    }
-    SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
-
-    // Upload from the transfer buffer to the GPU resources
-    auto copy_pass = SDL_BeginGPUCopyPass(command_buffer);
-    for (const auto& s : staged) {
-        std::visit(overloaded{
-            [&](const BufferCopy& c) {
-                SDL_GPUTransferBufferLocation src{ m_res.get(), s.offset };
-                SDL_GPUBufferRegion dst{ c.dst_buffer->get(), 0, c.src_size };
-                SDL_UploadToGPUBuffer(copy_pass, &src, &dst, cycle);
-            },
-            [&](const TextureCopy& c) {
-                SDL_GPUTextureTransferInfo src{
-                    m_res.get(), s.offset, c.pixels_per_row, c.rows_per_layer
-                };
-                SDL_GPUTextureRegion dst = c.region;
-                dst.texture = c.dst_texture->get();
-                SDL_UploadToGPUTexture(copy_pass, &src, &dst, cycle);
-            }
-        }, *s.copy);
-    }
-    SDL_EndGPUCopyPass(copy_pass);
-
+    m_mapped = true;
     return true;
 }
 
-bool GPUTransferBufferEx::CopyAndUpload(
-    SDL_GPUCommandBuffer* command_buffer,
-    std::initializer_list<CopyOp> copies,
-    bool cycle
-) {
-    return CopyAndUpload(
-        command_buffer,
-        std::span<const CopyOp>(copies.begin(), copies.size()),
-        cycle
-    );
+void GPUTransferBufferEx::Unmap() {
+    if (!m_mapped) {
+        LogWarn("Tried to unmap a transfer buffer that was already unmapped");
+        return;
+    }
+    SDL_UnmapGPUTransferBuffer(g_device, Get());
+    m_mapped = false;
 }
 
+void GPUTransferBufferEx::UnmapAndCopy(SDL_GPUCommandBuffer* command_buffer, bool cycle) {
+    Unmap();
+
+    auto* copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+
+    for (const auto& desc : m_staged) {
+        std::visit(overloaded {
+            [&](const SDL_GPUBufferRegion& region) {
+                SDL_GPUTransferBufferLocation src = {
+                    .transfer_buffer = Get(),
+                    .offset          = desc.offset
+                };
+                SDL_UploadToGPUBuffer(copy_pass, &src, &region, cycle);
+            },
+            [&](const SDL_GPUTextureRegion& region) {
+                SDL_GPUTextureTransferInfo src = {
+                    .transfer_buffer = Get(),
+                    .offset          = desc.offset,
+                    .pixels_per_row  = desc.pixels_per_row,
+                    .rows_per_layer  = desc.rows_per_layer,
+                };
+                SDL_UploadToGPUTexture(copy_pass, &src, &region, cycle);
+            }
+        }, desc.region);
+    }
+
+    SDL_EndGPUCopyPass(copy_pass);
+}
+
+bool GPUTransferBufferEx::StageBuffer(GPUBuffer& buffer, const void* data, size_t size, u32 dst_offset) {
+    assert(m_mapped);
+
+    if (m_offset + size > m_create_info.size) {
+        LogError("Transfer buffer capacity exceeded: {} > {}", m_offset + size, m_create_info.size);
+        return false;
+    }
+    m_staged.push_back(CopyDesc{
+        .region = SDL_GPUBufferRegion{
+            .buffer = buffer.get(),
+            .offset = dst_offset,
+            .size   = static_cast<u32>(size),
+        },
+        .offset = m_offset,
+    });
+    memcpy((byte*)m_mapped_mem + m_offset, data, size);
+    m_offset += size;
+    return true;
+}
+
+bool GPUTransferBufferEx::StageTexture(
+    GPUTexture& texture,
+    const  void* data, size_t size,
+    u32 width, u32 height,
+    u32 pixels_per_row, u32 rows_per_layer
+) {
+    assert(m_mapped);
+
+    if (m_offset + size > m_create_info.size) {
+        LogError("Transfer buffer capacity exceeded: {} > {}", m_offset + size, m_create_info.size);
+        return false;
+    }
+    m_staged.push_back(CopyDesc{
+        .region = SDL_GPUTextureRegion{
+            .texture   = texture.get(),
+            .mip_level = 0,
+            .layer     = 0,
+            .x         = 0,
+            .y         = 0,
+            .z         = 0,
+            .w         = width,
+            .h         = height,
+            .d         = 1
+        },
+        .offset         = m_offset,
+        .pixels_per_row = pixels_per_row ? pixels_per_row : width,
+        .rows_per_layer = rows_per_layer // TODO
+    });
+    memcpy((byte*)m_mapped_mem + m_offset, data, size);
+    m_offset += size;
+    return true;
+}
+
+bool GPUTransferBufferEx::StageTexture(GPUTextureEx& texture, const void* data, size_t size) {
+    return StageTexture(texture.GetUnique(), data, size, texture.GetWidth(), texture.GetHeight());
+}
 
 //
 // Shader utilities; mainly used internally

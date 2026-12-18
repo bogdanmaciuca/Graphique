@@ -230,42 +230,45 @@ private:
 };
 
 struct GPUTransferBufferEx : GPUResourceEx<GPUTransferBuffer> {
-    struct BufferCopy {
-        const void*      src_ptr    = nullptr;
-        u32              src_size   = 0;
-        const GPUBuffer* dst_buffer = nullptr;
-    };
-
-    struct TextureCopy {
-        const void*       src_ptr        = nullptr;
-        u32               src_size       = 0;
-        const GPUTexture* dst_texture    = nullptr;
-        // `.texture` is ignored; it is filled in from `dst_texture` on upload.
-        SDL_GPUTextureRegion region      = {};
-        u32               pixels_per_row = 0; // 0 = tightly packed
-        u32               rows_per_layer = 0; // 0 = tightly packed
-        u32               texel_size     = 1; // transfer buffer alignment
-    };
-
-    using CopyOp = std::variant<BufferCopy, TextureCopy>;
-
-    static CopyOp ToBuffer(const void* src, u32 size, const GPUBuffer& dst);
-    static CopyOp ToTexture(
-        const void* src, u32 size, const GPUTexture& dst,
-        const SDL_GPUTextureRegion& region,
-        u32 pixels_per_row = 0,
-        u32 rows_per_layer = 0,
-        u32 texel_size     = 1
-    );
-
     static std::optional<GPUTransferBufferEx> Create(const SDL_GPUTransferBufferCreateInfo& create_info);
 
-    bool EnsureSize(u32 new_size);
-    void Copy(void* ptr, size_t size, bool cycle = false);
-    bool CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::span<const CopyOp> copies, bool cycle = false);
-    bool CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::initializer_list<CopyOp> copies, bool cycle = false);
+    bool Map(bool cycle = false);
+    void Unmap();
+    void UnmapAndCopy(SDL_GPUCommandBuffer* command_buffer, bool cycle = false);
+
+    bool StageBuffer(GPUBuffer& buffer, const void* data, size_t size, u32 dst_offset = 0);
+    template<typename T>
+    bool StageBuffer(GPUBuffer& buffer, const std::vector<T>& data, u32 dst_offset = 0) {
+        return StageBuffer(buffer, data.data(), data.size() * sizeof(T), dst_offset);
+    }
+
+    bool StageTexture(GPUTexture& texture, const void* data, size_t size, u32 width, u32 height, u32 pixels_per_row = 0, u32 rows_per_layer = 0);
+    template<typename T>
+    bool StageTexture(GPUTexture& texture, const std::vector<T>& data, u32 width, u32 height, u32 pixels_per_row = 0, u32 rows_per_layer = 0) {
+        return StageTexture(texture,  data.data(), data.size() * sizeof(T), width, height, pixels_per_row, rows_per_layer);
+    }
+
+    bool StageTexture(GPUTextureEx& texture, const void* data, size_t size);
+    template<typename T>
+    bool StageTexture(GPUTextureEx& texture, const std::vector<T>& data) {
+        return StageTexture(texture, data.data(), data.size() * sizeof(T));
+    }
+
+    bool IsMapped() const { return m_mapped; };
 private:
+    using Region = std::variant<SDL_GPUBufferRegion, SDL_GPUTextureRegion>;
+    struct CopyDesc {
+        Region region;
+        u32    offset;
+        u32    pixels_per_row; // Only for textures
+        u32    rows_per_layer; // Only for textures
+    };
+
     SDL_GPUTransferBufferCreateInfo m_create_info;
+    std::vector<CopyDesc>           m_staged;
+    void*                           m_mapped_mem = nullptr;
+    u32                             m_offset     = 0;
+    bool                            m_mapped     = false;
 };
 
 //
