@@ -64,6 +64,8 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
         return std::nullopt;
     }
     model.vertex_buffer = std::move(vertex_buffer_opt.value());
+    model.vertices_num = static_cast<u32>(vertices.size());
+    transfer_buffer.StageBuffer(model.vertex_buffer, vertices);
 
     // Index buffer
     auto index_buffer_opt = CreateGPUBuffer({
@@ -75,6 +77,8 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
         return std::nullopt;
     }
     model.index_buffer = std::move(index_buffer_opt.value());
+    model.indices_num  = static_cast<u32>(indices.size());
+    transfer_buffer.StageBuffer(model.index_buffer, indices);
 
     // Texture
     std::vector<byte> decoded_texture;
@@ -127,14 +131,8 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
             return std::nullopt;
         }
         model.texture = std::move(texture_opt.value());
+        transfer_buffer.StageTexture(model.texture, texture_data, texture_size, texture_width, texture_height);
     }
-
-    transfer_buffer.StageBuffer(model.vertex_buffer, vertices);
-    transfer_buffer.StageBuffer(model.index_buffer, indices);
-    transfer_buffer.StageTexture(model.texture, texture_data, texture_size, texture_width, texture_height);
-
-    model.indices_num  = static_cast<u32>(indices.size());
-    model.vertices_num = static_cast<u32>(vertices.size());
 
     return model;
 }

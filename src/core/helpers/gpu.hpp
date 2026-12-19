@@ -233,7 +233,7 @@ struct GPUTransferBufferEx : GPUResourceEx<GPUTransferBuffer> {
     static std::optional<GPUTransferBufferEx> Create(const SDL_GPUTransferBufferCreateInfo& create_info);
 
     bool Map(bool cycle = false);
-    void Unmap();
+    void Unmap(bool flush);
     void UnmapAndCopy(SDL_GPUCommandBuffer* command_buffer, bool cycle = false);
 
     bool StageBuffer(GPUBuffer& buffer, const void* data, size_t size, u32 dst_offset = 0);

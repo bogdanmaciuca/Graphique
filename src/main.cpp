@@ -7,18 +7,6 @@
 #include "renderer/renderer.hpp"
 #include "voxels/brick.hpp"
 
-struct Chunk {
-    Brick data;
-    Model model;
-
-    Chunk() {
-        model = Model::Create(
-            sizeof(Vertex) * (BRICK_SIZE-2) * (BRICK_SIZE-2) * (BRICK_SIZE-2),
-            3 * sizeof(u32) * (BRICK_SIZE-1) * (BRICK_SIZE-1) * (BRICK_SIZE-1)
-        ).value();
-    }
-};
-
 int main() {
     GPUContext context("Voxelino", 1200, 800);
     ImGuiHelper imgui;
@@ -32,28 +20,11 @@ int main() {
     ControlPanelAndScene control_panel_and_scene(scene_texture);
 
     AssetManager asset_manager;
+    auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
+    AssetRef<Model> pistollo = asset_manager.LoadModel("assets/models/pistollo.glb", command_buffer).value();
+    SubmitGPUCommandBufferAndWait(command_buffer);
+
     Renderer renderer(asset_manager,scene_texture.GetFormat());
-
-    ivec3 chunks_num = ivec3(4, 2, 4);
-    std::array<Chunk, 32> chunks;
-
-    FastNoiseLite noise;
-    noise.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-    {
-        Timer timer;
-        float sum = 0;
-        for (auto& chunk : chunks) {
-            for (int x = 0; x < BRICK_SIZE; x++) {
-                for (int y = 0; y < BRICK_SIZE; y++) {
-                    for (int z = 0; z < BRICK_SIZE; z++) {
-                        float val = noise.GetNoise<float>(x, y, z);
-                        sum += val;
-                        // LogInfo("{}", val);
-                    }
-                }
-            }
-        }
-    }
 
     MainLoop({
         .on_event = [&](const SDL_Event& event) -> bool {
@@ -102,18 +73,10 @@ int main() {
             control_panel_and_scene.EndControlPanel();
 
             control_panel_and_scene.BeginScene();
-
-            for (int x = 0; x < chunks.size(); x++) {
-                for (int y = 0; y < 1; y++) {
-                    for (int z = 0; z < 1; z++) {
-                        renderer.PushObject({
-                            .model = &chunks[z * chunks_num.x * chunks_num.y + y * chunks_num.x * x].model,
-                            .transform = glm::translate(mat4(1), vec3(x, y, z))
-                        });
-                    }
-                }
-            }
-
+            renderer.PushObject({
+                .model     = &pistollo.Get(),
+                .transform = mat4(1)
+            });
             renderer.RenderFrame(
                 command_buffer,
                 scene_texture.Get(),

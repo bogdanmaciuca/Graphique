@@ -1,5 +1,6 @@
 #include "gpu.hpp"
 
+#include "core/bits.hpp"
 #include "core/log.hpp"
 
 namespace {
@@ -679,25 +680,34 @@ std::optional<GPUTransferBufferEx> GPUTransferBufferEx::Create(
 }
 
 bool GPUTransferBufferEx::Map(bool cycle) {
+    assert(!m_mapped);
     m_mapped_mem = SDL_MapGPUTransferBuffer(g_device, Get(), cycle);
     if (m_mapped_mem == nullptr) {
         return false;
     }
+
     m_mapped = true;
+    m_offset = 0;
+    m_staged.clear();
     return true;
 }
 
-void GPUTransferBufferEx::Unmap() {
+void GPUTransferBufferEx::Unmap(bool flush) {
     if (!m_mapped) {
         LogWarn("Tried to unmap a transfer buffer that was already unmapped");
         return;
     }
     SDL_UnmapGPUTransferBuffer(g_device, Get());
+    m_offset = 0;
+    m_mapped_mem = nullptr;
+    if (flush) {
+        m_staged.clear();
+    }
     m_mapped = false;
 }
 
 void GPUTransferBufferEx::UnmapAndCopy(SDL_GPUCommandBuffer* command_buffer, bool cycle) {
-    Unmap();
+    Unmap(false);
 
     auto* copy_pass = SDL_BeginGPUCopyPass(command_buffer);
 
@@ -723,6 +733,7 @@ void GPUTransferBufferEx::UnmapAndCopy(SDL_GPUCommandBuffer* command_buffer, boo
     }
 
     SDL_EndGPUCopyPass(copy_pass);
+    m_staged.clear();
 }
 
 bool GPUTransferBufferEx::StageBuffer(GPUBuffer& buffer, const void* data, size_t size, u32 dst_offset) {
@@ -747,14 +758,21 @@ bool GPUTransferBufferEx::StageBuffer(GPUBuffer& buffer, const void* data, size_
 
 bool GPUTransferBufferEx::StageTexture(
     GPUTexture& texture,
-    const  void* data, size_t size,
+    const void* data, size_t size,
     u32 width, u32 height,
     u32 pixels_per_row, u32 rows_per_layer
 ) {
-    assert(m_mapped);
+    assert(m_mapped && "Transform buffer must be mapped when staging resources");
+
+    auto prev_offset = m_offset;
+
+    constexpr auto MAX_TEXEL_SIZE = 32; // Note: for DirectX, this should 256
+    void* offset_ptr = AlignPtrUp((byte*)m_mapped_mem + m_offset, MAX_TEXEL_SIZE);
+    m_offset = (byte*)offset_ptr - (byte*)m_mapped_mem;
 
     if (m_offset + size > m_create_info.size) {
         LogError("Transfer buffer capacity exceeded: {} > {}", m_offset + size, m_create_info.size);
+        m_offset = prev_offset;
         return false;
     }
     m_staged.push_back(CopyDesc{
@@ -771,9 +789,9 @@ bool GPUTransferBufferEx::StageTexture(
         },
         .offset         = m_offset,
         .pixels_per_row = pixels_per_row ? pixels_per_row : width,
-        .rows_per_layer = rows_per_layer // TODO
+        .rows_per_layer = rows_per_layer ? rows_per_layer : height
     });
-    memcpy((byte*)m_mapped_mem + m_offset, data, size);
+    memcpy(offset_ptr, data, size);
     m_offset += size;
     return true;
 }

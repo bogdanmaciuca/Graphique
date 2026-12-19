@@ -60,8 +60,11 @@ std::optional<AssetRef<GPUGraphicsPipelineEx>> AssetManager::LoadGraphicsPipelin
     return AssetRef<GPUGraphicsPipelineEx>(handle, this);
 }
 
-std::optional<AssetRef<Model>> AssetManager::LoadModel(const std::string& path) {
+std::optional<AssetRef<Model>> AssetManager::LoadModel(const std::string& path, SDL_GPUCommandBuffer* command_buffer) {
+    // TODO: move this Map-Unmap somewhere else, more general
+    m_transfer_buffer.Map();
     auto model_opt = Model::Create(path, m_transfer_buffer);
+    m_transfer_buffer.UnmapAndCopy(command_buffer);
     if (!model_opt) {
         return std::nullopt;
     }

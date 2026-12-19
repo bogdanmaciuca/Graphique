@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "core/log.hpp"
 
 Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_target_format) :
     m_render_target_format(render_target_format)
