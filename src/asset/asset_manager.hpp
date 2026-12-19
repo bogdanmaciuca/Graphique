@@ -42,7 +42,7 @@ struct AssetManager {
         bool vertex_input_rate_instance = false);
     std::optional<AssetRef<Model>> LoadModel(const std::string& path, SDL_GPUCommandBuffer* command_buffer);
 
-    void ReloadAssetsIfModified();
+    void ReloadAssetsIfModified(SDL_GPUCommandBuffer* command_buffer);
 private:
     using Resource = std::variant<
         GPUComputePipelineEx,

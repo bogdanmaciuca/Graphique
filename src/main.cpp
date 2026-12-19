@@ -45,7 +45,7 @@ int main() {
             u32 swapchain_width,
             u32 swapchain_height
         ) {
-            asset_manager.ReloadAssetsIfModified();
+            asset_manager.ReloadAssetsIfModified(command_buffer);
 
             if (control_panel_and_scene.SceneIsFocused() && !ImGuizmo::IsUsingAny()) {
                 renderer.ProcessCameraInput([&](Camera& cam) {

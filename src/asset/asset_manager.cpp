@@ -78,7 +78,7 @@ std::optional<AssetRef<Model>> AssetManager::LoadModel(const std::string& path, 
     return AssetRef<Model>(handle, this);
 }
 
-void AssetManager::ReloadAssetsIfModified() {
+void AssetManager::ReloadAssetsIfModified(SDL_GPUCommandBuffer* command_buffer) {
     for (auto& asset : m_assets) {
         std::error_code ec;
         auto current = std::filesystem::last_write_time(asset.path, ec);
@@ -119,6 +119,11 @@ void AssetManager::ReloadAssetsIfModified() {
                 }
             },
             [&](Model& model) {
+                // On the first model encountered, map the transfer buffer
+                if (!m_transfer_buffer.IsMapped()) {
+                    m_transfer_buffer.Map(true);
+                }
+
                 auto model_opt = Model::Create(asset.path, m_transfer_buffer);
                 if (!model_opt) {
                     LogError("Could not reload model '{}'", asset.path);
@@ -130,6 +135,12 @@ void AssetManager::ReloadAssetsIfModified() {
                 model = std::move(*model_opt);
             },
         }, asset.resource);
+    }
+
+    // If a model has been encountered and the transfer buffer has  been
+    // mapped, unmap and copy the data to the GPU
+    if (m_transfer_buffer.IsMapped()) {
+        m_transfer_buffer.UnmapAndCopy(command_buffer, true);
     }
 }
 
