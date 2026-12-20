@@ -30,7 +30,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
     }).value();
 
     // Object pipeline
-    m_object_pipeline = asset_manager.LoadGraphicsPipeline("shaders/object.glsl", {
+    m_mesh_pipeline = asset_manager.LoadGraphicsPipeline("shaders/object.glsl", {
         .rasterizer_state = {
             .cull_mode = SDL_GPU_CULLMODE_BACK,
         },
@@ -80,7 +80,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
     }, {}, true).value();
 
     // Object sampler
-    m_object_sampler = CreateGPUSampler({}).value();
+    m_mesh_sampler = CreateGPUSampler({}).value();
 }
 
 void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_camera) {
@@ -91,8 +91,8 @@ void Renderer::ModifyFOV(float delta) {
     m_fov += delta;
 }
 
-void Renderer::PushObject(const RenderObject& object) {
-    m_objects.push_back(&object);
+void Renderer::PushRenderList(const RenderList& list) {
+    m_render_list.Append(list);
 }
 
 void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height) {
@@ -103,19 +103,34 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
     auto render_pass = BeginGPURenderPass(command_buffer, texture, true, m_depth_texture.Get());
 
-    // Objects
-    SDL_BindGPUGraphicsPipeline(render_pass, m_object_pipeline->Get());
-    for (auto object : m_objects) {
-        mat4 mvp = projection * view * object->transform;
-        m_object_pipeline->PushVSUniform(command_buffer, "MVP", mvp);
+    // Meshes
+    SDL_BindGPUGraphicsPipeline(render_pass, m_mesh_pipeline->Get());
+    for (const auto& command : m_render_list) {
+        if (!command.flags.Contains(RCF_MESH)) {
+            continue;
+        }
 
-        BindVertexAndIndexBuffers(render_pass, object->model->vertex_buffer, object->model->index_buffer);
-        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = object->model->texture, .sampler = m_object_sampler});
-        SDL_DrawGPUIndexedPrimitives(render_pass, object->model->indices_num, 1, 0, 0, 0);
+        mat4 mvp = projection * view * command.transform;
+        m_mesh_pipeline->PushVSUniform(command_buffer, "MVP", mvp);
+
+        BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
+        if (command.index_buffer) {
+            BindIndexBuffer(render_pass, *command.index_buffer);
+        }
+        if (command.texture) {
+            BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = *command.texture, .sampler = m_mesh_sampler });
+        }
+
+        if (!command.index_buffer) {
+            SDL_DrawGPUPrimitives(render_pass, command.vertices_num, 1, 0, 0);
+        }
+        else {
+            SDL_DrawGPUIndexedPrimitives(render_pass, command.indices_num, 1, 0, 0, 0);
+        }
 
     }
 
-    // Object normals
+    // Mesh normals
     if (m_normals.enable) {
         SDL_BindGPUGraphicsPipeline(render_pass, m_normals.pipeline->Get());
         m_normals.pipeline->PushVSUniform(command_buffer, "Camera", Normals::VSCamera{
@@ -126,13 +141,17 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         m_normals.pipeline->PushVSUniform(command_buffer, "Settings", m_normals.settings);
         m_normals.pipeline->PushFSUniform(command_buffer, "Color", m_normals.color);
 
-        for (auto& object : m_objects) {
-            m_normals.pipeline->PushVSUniform(command_buffer, "Model", object->transform);
-            SDL_DrawGPUPrimitives(render_pass, 6, object->model->vertices_num, 0, 0);
+        for (const auto& command : m_render_list) {
+            if (!command.flags.Contains(RCF_NORMALS)) {
+                continue;
+            }
+            m_normals.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
+            BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
+            SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
         }
     }
 
-    // Object vertices
+    // Mesh vertices
     if (m_points.enable) {
         SDL_BindGPUGraphicsPipeline(render_pass, m_points.pipeline->Get());
         m_points.pipeline->PushVSUniform(command_buffer, "Camera", Points::VSCamera{
@@ -143,11 +162,11 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         m_points.pipeline->PushVSUniform(command_buffer, "Settings", m_points.settings);
         m_points.pipeline->PushFSUniform(command_buffer, "Color", m_points.color);
 
-        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ m_depth_texture.GetUnique(), m_object_sampler });
+        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ m_depth_texture.GetUnique(), m_mesh_sampler });
 
-        for (auto& object : m_objects) {
-            m_points.pipeline->PushVSUniform(command_buffer, "Model", object->transform);
-            SDL_DrawGPUPrimitives(render_pass, 6, object->model->vertices_num, 0, 0);
+        for (const auto& command : m_render_list) {
+            m_points.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
+            SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
         }
     }
 
@@ -164,6 +183,6 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
     SDL_EndGPURenderPass(render_pass);
 
-    m_objects.clear();
+    m_render_list.Clear();
 }
 

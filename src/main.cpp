@@ -73,10 +73,11 @@ int main() {
             control_panel_and_scene.EndControlPanel();
 
             control_panel_and_scene.BeginScene();
-            renderer.PushObject({
-                .model     = &pistollo.Get(),
-                .transform = mat4(1)
-            });
+
+            RenderList render_list;
+            render_list.Append(pistollo->MakeRenderCommand(mat4(1.0f)));
+            renderer.PushRenderList(render_list);
+
             renderer.RenderFrame(
                 command_buffer,
                 scene_texture.Get(),
