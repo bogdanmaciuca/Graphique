@@ -163,7 +163,7 @@ std::optional<Model> Model::Create(u32 vertex_buffer_size, u32 index_buffer_size
     return model;
 }
 
-RenderCommand Model::MakeRenderCommand(const mat4& transform) {
+RenderCommand Model::MakeRenderCommand(const mat4& transform, RenderCommandFlags flags) {
     return RenderCommand{
         .transform     = transform,
         .vertex_buffer = vertex_buffer,
@@ -171,6 +171,6 @@ RenderCommand Model::MakeRenderCommand(const mat4& transform) {
         .texture       = texture,
         .vertices_num  = vertices_num,
         .indices_num   = indices_num,
-        .flags         = { RCF_MESH, RCF_NORMALS }
+        .flags         = flags,
     };
 }

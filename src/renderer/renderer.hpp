@@ -31,6 +31,7 @@ private:
 
     // Depth texture
     GPUTextureEx m_depth_texture;
+    GPUSampler   m_depth_sampler;
 
     // Grid
     struct GridFSCamera {
@@ -79,7 +80,10 @@ private:
             f32  height = 0.02f; // World units
         };
 
-        bool       enable = false;
+        // With `enable = true`, render commands which have the `RCF_NORMALS`
+        // flag will render their normals. With `enable = false`, no commands
+        // will render normals
+        bool       enable = VX_DEBUG;
         [[=IGFlat]]
         VSSettings settings;
         [[=IGColor4]]
@@ -104,7 +108,8 @@ private:
             f32 size = 3.0f; // Pixels
         };
 
-        bool enable = false;
+        // See `m_normals.enable`
+        bool enable = VX_DEBUG;
         [[=IGFlat]]
         VSSettings settings;
         [[=IGColor4]]

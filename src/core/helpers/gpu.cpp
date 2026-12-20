@@ -233,7 +233,7 @@ SDL_GPURenderPass* BeginGPURenderPass(
         .texture     = texture,
         .clear_color = SDL_FColor{0.2, 0.3, 0.4, 1.0},
         .load_op     = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
-        .cycle       = true,
+        .cycle       = clear,
     };
 
     SDL_GPUDepthStencilTargetInfo depth_target = {
