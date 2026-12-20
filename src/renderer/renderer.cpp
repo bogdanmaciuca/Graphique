@@ -70,13 +70,20 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
     }, {}, true).value();
 
     m_points.pipeline = asset_manager.LoadGraphicsPipeline("shaders/object_points.glsl", {
+        .depth_stencil_state = {
+            .compare_op         = SDL_GPU_COMPAREOP_LESS,
+            .enable_depth_test  = true,
+            .enable_depth_write = false,
+        },
         .target_info = {
             .color_target_descriptions = &color_target,
             .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+            .has_depth_stencil_target  = true,
         },
     }, {}, true).value();
 
-    // Object sampler
+    // Mesh sampler
     m_mesh_sampler = CreateGPUSampler({}).value();
 }
 
@@ -148,6 +155,29 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         }
     }
 
+    // Transparent stuff now
+
+    // Mesh vertices
+    if (m_points.enable) {
+        SDL_BindGPUGraphicsPipeline(render_pass, m_points.pipeline->Get());
+        m_points.pipeline->PushVSUniform(command_buffer, "Camera", Points::VSCamera{
+            .view_proj  = projection * view,
+            .cam_pos    = m_camera.GetPosition(),
+        });
+        m_points.settings.resolution = vec2(width, height);
+        m_points.pipeline->PushVSUniform(command_buffer, "Settings", m_points.settings);
+        m_points.pipeline->PushFSUniform(command_buffer, "Color", m_points.color);
+
+        for (const auto& command : m_render_list) {
+            if (!command.flags.Contains(RCF_VERTICES)) {
+                continue;
+            }
+            m_points.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
+            BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
+            SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
+        }
+    }
+
     // Grid (must be last because it uses transparency for antialiasing)
     m_grid_pipeline->PushFSUniform(command_buffer, "Camera", GridFSCamera{
         .inv_view_proj = glm::inverse(projection * view),
@@ -160,33 +190,6 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
 
     SDL_EndGPURenderPass(render_pass);
-
-    // Separate render pass for sampling from depth texture for vertices rendering
-    if (m_points.enable) {
-        render_pass = BeginGPURenderPass(command_buffer, texture, false);
-
-        SDL_BindGPUGraphicsPipeline(render_pass, m_points.pipeline->Get());
-        m_points.pipeline->PushVSUniform(command_buffer, "Camera", Points::VSCamera{
-            .view_proj  = projection * view,
-            .cam_pos    = m_camera.GetPosition(),
-        });
-        m_points.settings.resolution = vec2(width, height);
-        m_points.pipeline->PushVSUniform(command_buffer, "Settings", m_points.settings);
-        m_points.pipeline->PushFSUniform(command_buffer, "Color", m_points.color);
-
-        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ m_depth_texture.GetUnique(), m_depth_sampler });
-
-        for (const auto& command : m_render_list) {
-            if (!command.flags.Contains(RCF_VERTICES)) {
-                continue;
-            }
-            m_points.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
-            BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
-            SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
-        }
-
-        SDL_EndGPURenderPass(render_pass);
-    }
 
     m_render_list.Clear();
 }
