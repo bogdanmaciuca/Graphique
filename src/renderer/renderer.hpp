@@ -118,5 +118,9 @@ private:
         [[=IGIgnore]]
         AssetRef<GPUGraphicsPipelineEx> pipeline;
     } m_points;
+
+    // Sprites
+    AssetRef<GPUGraphicsPipelineEx> m_sprite_pipeline;
+    GPUSampler                      m_sprite_sampler;
 };
 

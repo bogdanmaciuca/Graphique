@@ -22,6 +22,7 @@ int main() {
     AssetManager asset_manager;
     auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
     AssetRef<Model> pistollo = asset_manager.LoadModel("assets/models/pistollo.glb", command_buffer).value();
+    AssetRef<Sprite> sun = asset_manager.LoadSprite("assets/sprites/sun.png", command_buffer).value();
     SubmitGPUCommandBufferAndWait(command_buffer);
 
     Renderer renderer(asset_manager,scene_texture.GetFormat());
@@ -80,6 +81,12 @@ int main() {
                 glm::translate(glm::rotate(mat4(1.0f), 1.7f, vec3(1.0f)), vec3(1, 0, 0)),
                 { RCF_MESH, RCF_NORMALS }
             ));
+            render_list.Append(RenderCommand{
+                .transform = glm::translate(mat4(1.0f), vec3(3.0f, 3.0f, 3.0f)),
+                .texture   = sun->texture,
+                .flags     = { RCF_SPRITE },
+                .size      = vec2(50.0f),
+            });
             renderer.PushRenderList(render_list);
 
             renderer.RenderFrame(

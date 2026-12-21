@@ -122,6 +122,22 @@ protected:
     T m_res;
 };
 
+// struct GPUBufferVertex : GPUResourceEx<GPUBuffer> {
+//     static std::optional<GPUBufferVertex> Create(u32 size, u32 flags = 0);
+//     void SetCount(u32 count) { m_count = count; }
+//     u32 GetCount() const { return m_count; }
+// private:
+//     u32 m_count;
+// };
+//
+// struct GPUBufferIndex : GPUResourceEx<GPUBuffer> {
+//     static std::optional<GPUBufferIndex> Create(u32 size, u32 flags = 0);
+//     void SetCount(u32 count) { m_count = count; }
+//     u32 GetCount() const { return m_count; }
+// private:
+//     u32 m_count;
+// };
+
 struct GPUStorageTextureRWBinding {
     GPUTexture& texture;
     u32  mip_level = 0;

@@ -337,6 +337,21 @@ void BindGPUFragmentStorageTextures(
 // Extented resources; these encapsulate a basic resource + some metadata and
 // functionality
 //
+
+// std::optional<GPUBufferVertex> GPUBufferVertex::Create(u32 size, u32 flags) {
+//     GPUBufferVertex vertex_buffer;
+//     auto res = CreateGPUBuffer({
+//         .usage = SDL_GPU_BUFFERUSAGE_VERTEX | flags,
+//         .size  = size
+//     });
+//     if (!res) {
+//         LogError("Could not create vertex buffer");
+//         return std::nullopt;
+//     }
+//     vertex_buffer.Set(std::move(*res));
+//     return vertex_buffer;
+// }
+
 std::optional<GPUComputePipelineEx> GPUComputePipelineEx::Create(
     const std::string& shader_source,
     const ShaderDefineVector& defines

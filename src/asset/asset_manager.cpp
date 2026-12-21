@@ -62,9 +62,10 @@ std::optional<AssetRef<GPUGraphicsPipelineEx>> AssetManager::LoadGraphicsPipelin
 
 std::optional<AssetRef<Model>> AssetManager::LoadModel(const std::string& path, SDL_GPUCommandBuffer* command_buffer) {
     // TODO: move this Map-Unmap somewhere else, more general
-    m_transfer_buffer.Map();
+    m_transfer_buffer.Map(true);
     auto model_opt = Model::Create(path, m_transfer_buffer);
     m_transfer_buffer.UnmapAndCopy(command_buffer);
+
     if (!model_opt) {
         return std::nullopt;
     }
@@ -77,6 +78,25 @@ std::optional<AssetRef<Model>> AssetManager::LoadModel(const std::string& path, 
     PoolHandle handle = m_assets.Add(std::move(asset));
     return AssetRef<Model>(handle, this);
 }
+
+std::optional<AssetRef<Sprite>> AssetManager::LoadSprite(const std::string& path, SDL_GPUCommandBuffer* command_buffer) {
+    m_transfer_buffer.Map(true);
+    auto sprite_opt = Sprite::Create(path, m_transfer_buffer);
+    m_transfer_buffer.UnmapAndCopy(command_buffer);
+
+    if (!sprite_opt) {
+        return std::nullopt;
+    }
+
+    Asset asset = {
+        .resource   = std::move(*sprite_opt),
+        .path       = path,
+        .last_write = GetLastWriteTime(path).value()
+    };
+    PoolHandle handle = m_assets.Add(std::move(asset));
+    return AssetRef<Sprite>(handle, this);
+}
+
 
 void AssetManager::ReloadAssetsIfModified(SDL_GPUCommandBuffer* command_buffer) {
     for (auto& asset : m_assets) {
@@ -119,7 +139,6 @@ void AssetManager::ReloadAssetsIfModified(SDL_GPUCommandBuffer* command_buffer) 
                 }
             },
             [&](Model& model) {
-                // On the first model encountered, map the transfer buffer
                 if (!m_transfer_buffer.IsMapped()) {
                     m_transfer_buffer.Map(true);
                 }
@@ -134,10 +153,25 @@ void AssetManager::ReloadAssetsIfModified(SDL_GPUCommandBuffer* command_buffer) 
                 }
                 model = std::move(*model_opt);
             },
+            [&](Sprite& sprite) {
+                if (!m_transfer_buffer.IsMapped()) {
+                    m_transfer_buffer.Map(true);
+                }
+
+                auto sprite_opt = Sprite::Create(asset.path, m_transfer_buffer);
+                if (!sprite_opt) {
+                    LogError("Could not reload sprite '{}'", asset.path);
+                    return;
+                }
+                else {
+                    LogInfo("Hot-reloaded sprite '{}'", asset.path);
+                }
+                sprite = std::move(*sprite_opt);
+            }
         }, asset.resource);
     }
 
-    // If a model has been encountered and the transfer buffer has  been
+    // If a model/sprite has been encountered and the transfer buffer has been
     // mapped, unmap and copy the data to the GPU
     if (m_transfer_buffer.IsMapped()) {
         m_transfer_buffer.UnmapAndCopy(command_buffer, true);
