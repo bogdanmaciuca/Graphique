@@ -48,13 +48,12 @@ using  ShaderDefine       = std::pair<std::string, std::string>;
 using  ShaderDefineVector = std::vector<ShaderDefine>;
 std::optional<GPUBuffer> CreateGPUBuffer(const SDL_GPUBufferCreateInfo& create_info);
 std::optional<GPUComputePipeline> CreateGPUComputePipeline(const SDL_GPUComputePipelineCreateInfo& create_info);
-std::optional<GPUComputePipeline> CreateGPUComputePipeline(const std::string& path, ShaderDefineVector defines = {}, ReflectionData* reflection = nullptr);
+std::optional<GPUComputePipeline> CreateGPUComputePipeline(const std::string& shader_source, ShaderDefineVector defines = {}, ReflectionData* reflection = nullptr);
 std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(const SDL_GPUGraphicsPipelineCreateInfo& create_info);
 std::optional<GPUSampler> CreateGPUSampler(const SDL_GPUSamplerCreateInfo& create_info);
-std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines = {});
-std::optional<GPUShader> CreateGPUShader(const std::string& path, const ShaderDefineVector& defines = {}, ReflectionData* reflection = nullptr);
-std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, ReflectionData* reflection = nullptr);
-std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, ReflectionData* reflection = nullptr);
+std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info);
+std::optional<GPUShader> CreateGPUShaderFragment(const std::string& shader_source, ReflectionData* reflection = nullptr, const ShaderDefineVector& defines = {});
+std::optional<GPUShader> CreateGPUShaderVertex(const std::string& shader_source, ReflectionData* reflection = nullptr, const ShaderDefineVector& defines = {});
 std::optional<GPUTexture> CreateGPUTexture(const SDL_GPUTextureCreateInfo& create_info);
 std::optional<GPUTransferBuffer> CreateGPUTransferBuffer(const SDL_GPUTransferBufferCreateInfo& create_info);
 
@@ -90,6 +89,22 @@ struct GPUSamplerBinding {
     const GPUSampler& sampler;
 };
 void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSamplerBinding> bindings);
+template<std::same_as<GPUSamplerBinding>... Ts>
+void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, Ts&&... ts) {
+    std::array bindings = { ts... };
+    BindGPUFragmentSamplers(render_pass, bindings);
+}
+
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::span<const std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot = 0
+);
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::initializer_list<std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot = 0
+);
 
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
@@ -99,24 +114,37 @@ template<typename T>
 struct GPUResourceEx {
     bool IsValid() const { return (bool)m_res; }
     [[nodiscard]] auto Get() const { return m_res.get(); }
-
+    [[nodiscard]] auto& GetUnique() { return m_res; }
+    [[nodiscard]] const auto& GetUnique() const { return m_res; }
 protected:
     void Set(T&& resource) { m_res = std::move(resource); }
 
     T m_res;
 };
 
+struct GPUStorageTextureRWBinding {
+    GPUTexture& texture;
+    u32  mip_level = 0;
+    u32  layer     = 0;
+    bool cycle     = false;
+};
+
+struct GPUStorageBufferRWBinding {
+    GPUBuffer& buffer;
+    bool cycle = false;
+};
+
 struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
     static std::optional<GPUComputePipelineEx> Create(
-        const std::string& path,
-        const ShaderDefineVector& defines
+        const std::string& shader_source,
+        const ShaderDefineVector& defines = {}
     );
 
-    bool ReloadIfModified();
+    bool Recreate(const std::string& shader_source);
     void SetBindings(
-        std::span<const SDL_GPUStorageTextureReadWriteBinding> textures,
-        std::span<const SDL_GPUStorageBufferReadWriteBinding> buffers);
-    bool SetDefines(ShaderDefineVector defines, bool rebuild = true);
+        std::span<const GPUStorageTextureRWBinding> textures,
+        std::span<const GPUStorageBufferRWBinding> buffers);
+    void SetDefines(ShaderDefineVector defines);
     void DispatchAsPass(SDL_GPUCommandBuffer* command_buffer, u32 work_x, u32 work_y, u32 work_z) const;
 
     void PushUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const void* ptr, size_t size) const;
@@ -125,15 +153,10 @@ struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
         PushUniform(command_buffer, name, &value, sizeof(T));
     }
 private:
-    bool RebuildPipeline();
+    std::flat_map<std::string, u32> uniform_bindings;
 
-    std::unordered_map<std::string, u32> uniform_bindings;
-
-    std::string                     m_path;
-    std::filesystem::file_time_type m_last_write_time;
-
-    std::vector<SDL_GPUStorageTextureReadWriteBinding> m_texture_bindings;
-    std::vector<SDL_GPUStorageBufferReadWriteBinding>  m_buffer_bindings;
+    std::inplace_vector<GPUStorageTextureRWBinding, 8> m_texture_bindings;
+    std::inplace_vector<GPUStorageBufferRWBinding, 8>  m_buffer_bindings;
 
     ShaderDefineVector m_defines;
 
@@ -143,15 +166,20 @@ private:
 };
 
 struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
-    // The `vertex_shader`, `fragment_shader` and `vertex_input_state` fields
-    // of `SDL_GPUGraphicsPipelineCreateInfo` are automatically filled via
-    // shader compilation/reflection.
+    // The `vertex_shader` and `fragment_shader` fields of
+    // `SDL_GPUGraphicsPipelineCreateInfo` are automatically filled via shader
+    // compilation/reflection. If `create_info.vertex_input_state` contains any
+    // vertex buffer descriptions or vertex attributes, those are copied and
+    // used verbatim; otherwise the vertex input state is derived from vertex
+    // shader reflection.
     static std::optional<GPUGraphicsPipelineEx> Create(
-        const std::string& path,
-        const SDL_GPUGraphicsPipelineCreateInfo& create_info
+        const std::string& shader_source,
+        const SDL_GPUGraphicsPipelineCreateInfo& create_info,
+        const ShaderDefineVector& defines = {},
+        bool vertex_input_rate_instance = false
     );
 
-    bool ReloadIfModified();
+    bool Recreate(const std::string& shader_source);
 
     void PushVSUniform(SDL_GPUCommandBuffer* command_buffer, const std::string& name, const void* ptr, size_t size) const;
     template<typename T>
@@ -169,16 +197,16 @@ struct GPUGraphicsPipelineEx : GPUResourceEx<GPUGraphicsPipeline> {
     void BindIndexBuffers(std::initializer_list<GPUBuffer> buffers);
     void BindVertexAndIndexBuffers(const GPUBuffer& vertex_buffer, const GPUBuffer& index_buffer);
 private:
-    bool RebuildPipeline();
-
     std::unordered_map<std::string, u32> uniform_bindings_vs;
     std::unordered_map<std::string, u32> uniform_bindings_fs;
 
-    std::string m_path;
-    SDL_GPUGraphicsPipelineCreateInfo m_create_info;
-    std::filesystem::file_time_type m_last_write_time;
+    SDL_GPUGraphicsPipelineCreateInfo          m_create_info;
     std::vector<SDL_GPUColorTargetDescription>  m_color_targets;
     std::vector<SDL_GPUVertexBufferDescription> m_vertex_buffers;
+    std::vector<SDL_GPUVertexAttribute>         m_vertex_attributes;
+    bool                                        m_explicit_vertex_input = false;
+    bool                                        m_vertex_input_rate_instance = false;
+    ShaderDefineVector                          m_defines;
 };
 
 struct GPUTextureEx : GPUResourceEx<GPUTexture> {
@@ -202,42 +230,45 @@ private:
 };
 
 struct GPUTransferBufferEx : GPUResourceEx<GPUTransferBuffer> {
-    struct BufferCopy {
-        const void*      src_ptr    = nullptr;
-        u32              src_size   = 0;
-        const GPUBuffer* dst_buffer = nullptr;
-    };
-
-    struct TextureCopy {
-        const void*       src_ptr        = nullptr;
-        u32               src_size       = 0;
-        const GPUTexture* dst_texture    = nullptr;
-        // `.texture` is ignored; it is filled in from `dst_texture` on upload.
-        SDL_GPUTextureRegion region      = {};
-        u32               pixels_per_row = 0; // 0 = tightly packed
-        u32               rows_per_layer = 0; // 0 = tightly packed
-        u32               texel_size     = 1; // transfer buffer alignment
-    };
-
-    using CopyOp = std::variant<BufferCopy, TextureCopy>;
-
-    static CopyOp ToBuffer(const void* src, u32 size, const GPUBuffer& dst);
-    static CopyOp ToTexture(
-        const void* src, u32 size, const GPUTexture& dst,
-        const SDL_GPUTextureRegion& region,
-        u32 pixels_per_row = 0,
-        u32 rows_per_layer = 0,
-        u32 texel_size     = 1
-    );
-
     static std::optional<GPUTransferBufferEx> Create(const SDL_GPUTransferBufferCreateInfo& create_info);
 
-    bool EnsureSize(u32 new_size);
-    void Copy(void* ptr, size_t size, bool cycle = false);
-    bool CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::span<const CopyOp> copies, bool cycle = false);
-    bool CopyAndUpload(SDL_GPUCommandBuffer* command_buffer, std::initializer_list<CopyOp> copies, bool cycle = false);
+    bool Map(bool cycle = false);
+    void Unmap(bool flush);
+    void UnmapAndCopy(SDL_GPUCommandBuffer* command_buffer, bool cycle = false);
+
+    bool StageBuffer(GPUBuffer& buffer, const void* data, size_t size, u32 dst_offset = 0);
+    template<typename T>
+    bool StageBuffer(GPUBuffer& buffer, const std::vector<T>& data, u32 dst_offset = 0) {
+        return StageBuffer(buffer, data.data(), data.size() * sizeof(T), dst_offset);
+    }
+
+    bool StageTexture(GPUTexture& texture, const void* data, size_t size, u32 width, u32 height, u32 pixels_per_row = 0, u32 rows_per_layer = 0);
+    template<typename T>
+    bool StageTexture(GPUTexture& texture, const std::vector<T>& data, u32 width, u32 height, u32 pixels_per_row = 0, u32 rows_per_layer = 0) {
+        return StageTexture(texture,  data.data(), data.size() * sizeof(T), width, height, pixels_per_row, rows_per_layer);
+    }
+
+    bool StageTexture(GPUTextureEx& texture, const void* data, size_t size);
+    template<typename T>
+    bool StageTexture(GPUTextureEx& texture, const std::vector<T>& data) {
+        return StageTexture(texture, data.data(), data.size() * sizeof(T));
+    }
+
+    bool IsMapped() const { return m_mapped; };
 private:
+    using Region = std::variant<SDL_GPUBufferRegion, SDL_GPUTextureRegion>;
+    struct CopyDesc {
+        Region region;
+        u32    offset;
+        u32    pixels_per_row; // Only for textures
+        u32    rows_per_layer; // Only for textures
+    };
+
     SDL_GPUTransferBufferCreateInfo m_create_info;
+    std::vector<CopyDesc>           m_staged;
+    void*                           m_mapped_mem = nullptr;
+    u32                             m_offset     = 0;
+    bool                            m_mapped     = false;
 };
 
 //
@@ -257,6 +288,6 @@ struct ReflectionData {
     std::unordered_map<std::string, u32> uniform_bindings;
 };
 
-std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines);
+std::optional<std::vector<u32>> CompileShader(const std::string& shader_source, EShLanguage stage, const ShaderDefineVector& defines);
 std::optional<ReflectionData> ReflectShader(std::span<u32> spirv_code);
 

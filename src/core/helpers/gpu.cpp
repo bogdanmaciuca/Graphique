@@ -1,7 +1,7 @@
 #include "gpu.hpp"
 
+#include "core/bits.hpp"
 #include "core/log.hpp"
-#include "core/util.hpp"
 
 namespace {
     u32 VertexElementFormatSize(SDL_GPUVertexElementFormat format) {
@@ -47,11 +47,11 @@ std::optional<GPUComputePipeline> CreateGPUComputePipeline(const SDL_GPUComputeP
 }
 
 std::optional<GPUComputePipeline> CreateGPUComputePipeline(
-    const std::string& path,
+    const std::string& shader_source,
     ShaderDefineVector defines,
     ReflectionData* reflection
 ) {
-    std::optional<std::vector<u32>> code = CompileShader(path, EShLangCompute, defines);
+    std::optional<std::vector<u32>> code = CompileShader(shader_source, EShLangCompute, defines);
     if (!code) {
         return std::nullopt;
     }
@@ -96,7 +96,7 @@ std::optional<GPUGraphicsPipeline> CreateGPUGraphicsPipeline(const SDL_GPUGraphi
     return GPUGraphicsPipeline(pipeline);
 }
 
-std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info, const ShaderDefineVector& defines) {
+std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_info) {
     auto shader = SDL_CreateGPUShader(g_device, &create_info);
     if (shader == nullptr) {
         LogError("Failed to create GPU shader: {}", SDL_GetError());
@@ -105,28 +105,10 @@ std::optional<GPUShader> CreateGPUShader(const SDL_GPUShaderCreateInfo& create_i
     return GPUShader(shader);
 }
 
-std::optional<GPUShader> CreateGPUShader(
-    const std::string& path,
-    const ShaderDefineVector& defines,
-    ReflectionData* reflection
-) {
-    SDL_GPUShaderStage sdl_stage;
-    EShLanguage glslang_stage;
-
-    if (path.ends_with(".vert")) {
-        return CreateGPUShaderVertex(path, reflection);
-    }
-    else if (path.ends_with(".frag")) {
-        return CreateGPUShaderFragment(path, reflection);
-    }
-    else {
-        LogError("Cannot deduce shader type from this extension: {}", path);
-        return std::nullopt;
-    }
-}
-
-std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, ReflectionData* reflection) {
-    std::optional<std::vector<u32>> code = CompileShader(path, EShLangVertex, {{"VS", ""}});
+std::optional<GPUShader> CreateGPUShaderVertex(const std::string& shader_source, ReflectionData* reflection, const ShaderDefineVector& defines) {
+    ShaderDefineVector all_defines = defines;
+    all_defines.emplace_back("VS", "");
+    std::optional<std::vector<u32>> code = CompileShader(shader_source, EShLangVertex, all_defines);
     if (!code) {
         return std::nullopt;
     }
@@ -160,8 +142,10 @@ std::optional<GPUShader> CreateGPUShaderVertex(const std::string& path, Reflecti
     return shader;
 }
 
-std::optional<GPUShader> CreateGPUShaderFragment(const std::string& path, ReflectionData* reflection) {
-    std::optional<std::vector<u32>> code = CompileShader(path, EShLangFragment, {{"FS", ""}});
+std::optional<GPUShader> CreateGPUShaderFragment(const std::string& shader_source, ReflectionData* reflection, const ShaderDefineVector& defines) {
+    ShaderDefineVector all_defines = defines;
+    all_defines.emplace_back("FS", "");
+    std::optional<std::vector<u32>> code = CompileShader(shader_source, EShLangFragment, all_defines);
     if (!code) {
         return std::nullopt;
     }
@@ -249,7 +233,7 @@ SDL_GPURenderPass* BeginGPURenderPass(
         .texture     = texture,
         .clear_color = SDL_FColor{0.2, 0.3, 0.4, 1.0},
         .load_op     = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
-        .cycle       = true,
+        .cycle       = clear,
     };
 
     SDL_GPUDepthStencilTargetInfo depth_target = {
@@ -325,58 +309,84 @@ void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSample
     SDL_BindGPUFragmentSamplers(render_pass, 0, sdl_bindings.data(), sdl_bindings.size());
 }
 
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::span<const std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot
+) {
+    std::inplace_vector<SDL_GPUTexture*, 8> sdl_textures;
+    for (const auto& ref : textures) {
+        sdl_textures.push_back(ref.get().get());
+    }
+    SDL_BindGPUFragmentStorageTextures(
+        render_pass, first_slot, sdl_textures.data(), sdl_textures.size());
+}
+
+void BindGPUFragmentStorageTextures(
+    SDL_GPURenderPass* render_pass,
+    std::initializer_list<std::reference_wrapper<const GPUTexture>> textures,
+    u32 first_slot
+) {
+    BindGPUFragmentStorageTextures(
+        render_pass,
+        std::span<const std::reference_wrapper<const GPUTexture>>(textures.begin(), textures.size()),
+        first_slot);
+}
+
 //
 // Extented resources; these encapsulate a basic resource + some metadata and
 // functionality
 //
 std::optional<GPUComputePipelineEx> GPUComputePipelineEx::Create(
-    const std::string& path,
+    const std::string& shader_source,
     const ShaderDefineVector& defines
 ) {
     GPUComputePipelineEx pipeline;
-    pipeline.m_path = path;
-
-    std::error_code ec;
-    pipeline.m_last_write_time = std::filesystem::last_write_time(path, ec);
-    if (ec) {
-        LogError("Failed to stat shader file {}: {}", path, ec.message());
-        return std::nullopt;
-    }
-
     pipeline.m_defines = defines;
-    if (!pipeline.RebuildPipeline()) {
+    if (!pipeline.Recreate(shader_source)) {
         return std::nullopt;
     }
     return pipeline;
 }
 
-bool GPUComputePipelineEx::ReloadIfModified() {
-    std::error_code ec;
-    auto current = std::filesystem::last_write_time(m_path, ec);
-    if (ec) {
+bool GPUComputePipelineEx::Recreate(const std::string& shader_source) {
+    ReflectionData reflection{};
+    std::optional<GPUComputePipeline> new_pipeline = CreateGPUComputePipeline(
+        shader_source, m_defines, &reflection);
+
+    if (!new_pipeline) {
         return false;
     }
-    if (current == m_last_write_time) {
-        return true;
+
+    Set(std::move(*new_pipeline));
+
+    uniform_bindings.clear();
+    for (const auto& [name, binding] : reflection.uniform_bindings) {
+        uniform_bindings.emplace(name, binding);
     }
 
-    m_last_write_time = current;
-    return RebuildPipeline();
+    m_thread_count_x = reflection.threadcount_x;
+    m_thread_count_y = reflection.threadcount_y;
+    m_thread_count_z = reflection.threadcount_z;
+
+    return true;
 }
 
 void GPUComputePipelineEx::SetBindings(
-    std::span<const SDL_GPUStorageTextureReadWriteBinding> textures,
-    std::span<const SDL_GPUStorageBufferReadWriteBinding> buffers) {
-    m_texture_bindings.assign(textures.begin(), textures.end());
-    m_buffer_bindings.assign(buffers.begin(), buffers.end());
+    std::span<const GPUStorageTextureRWBinding> textures,
+    std::span<const GPUStorageBufferRWBinding> buffers) {
+    m_texture_bindings.clear();
+    for (const auto& texture : textures) {
+        m_texture_bindings.push_back(texture);
+    }
+    m_buffer_bindings.clear();
+    for (const auto& buffer : buffers) {
+        m_buffer_bindings.push_back(buffer);
+    }
 }
 
-bool GPUComputePipelineEx::SetDefines(ShaderDefineVector defines, bool rebuild) {
-    m_defines = defines;
-    if (rebuild) {
-        return RebuildPipeline();
-    }
-    return true;
+void GPUComputePipelineEx::SetDefines(ShaderDefineVector defines) {
+    m_defines = std::move(defines);
 }
 
 void GPUComputePipelineEx::DispatchAsPass(
@@ -388,10 +398,30 @@ void GPUComputePipelineEx::DispatchAsPass(
         return;
     }
 
+    std::inplace_vector<SDL_GPUStorageTextureReadWriteBinding, 8> sdl_texture_bindings;
+    sdl_texture_bindings.reserve(m_texture_bindings.size());
+    for (const auto& binding : m_texture_bindings) {
+        sdl_texture_bindings.push_back(SDL_GPUStorageTextureReadWriteBinding{
+            .texture   = binding.texture.get(),
+            .mip_level = binding.mip_level,
+            .layer     = binding.layer,
+            .cycle     = binding.cycle,
+        });
+    }
+
+    std::inplace_vector<SDL_GPUStorageBufferReadWriteBinding, 8> sdl_buffer_bindings;
+    sdl_buffer_bindings.reserve(m_buffer_bindings.size());
+    for (const auto& binding : m_buffer_bindings) {
+        sdl_buffer_bindings.push_back(SDL_GPUStorageBufferReadWriteBinding{
+            .buffer = binding.buffer.get(),
+            .cycle  = binding.cycle,
+        });
+    }
+
     SDL_GPUComputePass* compute_pass = SDL_BeginGPUComputePass(
         command_buffer,
-        m_texture_bindings.data(), static_cast<Uint32>(m_texture_bindings.size()),
-        m_buffer_bindings.data(), static_cast<Uint32>(m_buffer_bindings.size())
+        sdl_texture_bindings.data(), static_cast<Uint32>(sdl_texture_bindings.size()),
+        sdl_buffer_bindings.data(), static_cast<Uint32>(sdl_buffer_bindings.size())
     );
     SDL_BindGPUComputePipeline(compute_pass, Get());
 
@@ -417,41 +447,16 @@ void GPUComputePipelineEx::PushUniform(
     SDL_PushGPUComputeUniformData(command_buffer, it->second, ptr, static_cast<Uint32>(size));
 }
 
-bool GPUComputePipelineEx::RebuildPipeline() {
-    ReflectionData reflection{};
-    std::optional<GPUComputePipeline> new_pipeline = CreateGPUComputePipeline(
-        m_path, m_defines, &reflection);
-
-    if (!new_pipeline) {
-        return false;
-    }
-
-    Set(std::move(*new_pipeline));
-
-    uniform_bindings = reflection.uniform_bindings;
-
-    m_thread_count_x = reflection.threadcount_x;
-    m_thread_count_y = reflection.threadcount_y;
-    m_thread_count_z = reflection.threadcount_z;
-
-    return true;
-}
-
 std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
-    const std::string& path,
-    const SDL_GPUGraphicsPipelineCreateInfo& create_info
+    const std::string& shader_source,
+    const SDL_GPUGraphicsPipelineCreateInfo& create_info,
+    const ShaderDefineVector& defines,
+    bool vertex_input_rate_instance
 ) {
     GPUGraphicsPipelineEx pipeline;
-    pipeline.m_path = path;
-
-    std::error_code ec;
-    pipeline.m_last_write_time = std::filesystem::last_write_time(path, ec);
-    if (ec) {
-        LogError("Failed to stat shader file {}: {}", path, ec.message());
-        return std::nullopt;
-    }
-
     pipeline.m_create_info = create_info;
+    pipeline.m_defines = defines;
+    pipeline.m_vertex_input_rate_instance = vertex_input_rate_instance;
 
     if (create_info.target_info.num_color_targets > 0 && create_info.target_info.color_target_descriptions != nullptr) {
         pipeline.m_color_targets.assign(
@@ -462,40 +467,41 @@ std::optional<GPUGraphicsPipelineEx> GPUGraphicsPipelineEx::Create(
     pipeline.m_create_info.target_info.color_target_descriptions =
         pipeline.m_color_targets.empty() ? nullptr : pipeline.m_color_targets.data();
 
-    if (!pipeline.RebuildPipeline()) {
+    const SDL_GPUVertexInputState& input = create_info.vertex_input_state;
+    if (input.num_vertex_attributes > 0 || input.num_vertex_buffers > 0) {
+        pipeline.m_explicit_vertex_input = true;
+        if (input.num_vertex_buffers > 0 && input.vertex_buffer_descriptions != nullptr) {
+            pipeline.m_vertex_buffers.assign(
+                input.vertex_buffer_descriptions,
+                input.vertex_buffer_descriptions + input.num_vertex_buffers
+            );
+        }
+        if (input.num_vertex_attributes > 0 && input.vertex_attributes != nullptr) {
+            pipeline.m_vertex_attributes.assign(
+                input.vertex_attributes,
+                input.vertex_attributes + input.num_vertex_attributes
+            );
+        }
+    }
+    pipeline.m_create_info.vertex_input_state = {};
+
+    if (!pipeline.Recreate(shader_source)) {
         return std::nullopt;
     }
     return pipeline;
 }
 
-bool GPUGraphicsPipelineEx::RebuildPipeline() {
+bool GPUGraphicsPipelineEx::Recreate(const std::string& shader_source) {
     ReflectionData vs_refl{};
     ReflectionData fs_refl{};
-    std::optional<GPUShader> vs = CreateGPUShaderVertex(m_path, &vs_refl);
+    std::optional<GPUShader> vs = CreateGPUShaderVertex(shader_source, &vs_refl, m_defines);
     if (!vs) {
         return false;
     }
 
-    std::optional<GPUShader> fs = CreateGPUShaderFragment(m_path, &fs_refl);
+    std::optional<GPUShader> fs = CreateGPUShaderFragment(shader_source, &fs_refl, m_defines);
     if (!fs) {
         return false;
-    }
-
-    u32 pitch = 0;
-    for (const SDL_GPUVertexAttribute& attribute : vs_refl.vertex_attributes) {
-        pitch = std::max(pitch, attribute.offset + VertexElementFormatSize(attribute.format));
-    }
-
-    bool has_vertex_attributes = !vs_refl.vertex_attributes.empty();
-
-    m_vertex_buffers.clear();
-    if (has_vertex_attributes) {
-        m_vertex_buffers.push_back({
-            .slot               = 0,
-            .pitch              = pitch,
-            .input_rate         = SDL_GPU_VERTEXINPUTRATE_VERTEX,
-            .instance_step_rate = 0,
-        });
     }
 
     m_create_info.target_info.color_target_descriptions =
@@ -503,12 +509,42 @@ bool GPUGraphicsPipelineEx::RebuildPipeline() {
 
     m_create_info.vertex_shader = vs->get();
     m_create_info.fragment_shader = fs->get();
-    m_create_info.vertex_input_state = {
-        .vertex_buffer_descriptions = m_vertex_buffers.empty() ? nullptr : m_vertex_buffers.data(),
-        .num_vertex_buffers         = static_cast<Uint32>(m_vertex_buffers.size()),
-        .vertex_attributes          = has_vertex_attributes ? vs_refl.vertex_attributes.data() : nullptr,
-        .num_vertex_attributes      = has_vertex_attributes ? static_cast<Uint32>(vs_refl.vertex_attributes.size()) : 0u,
-    };
+
+    if (m_explicit_vertex_input) {
+        m_create_info.vertex_input_state = {
+            .vertex_buffer_descriptions = m_vertex_buffers.empty() ? nullptr : m_vertex_buffers.data(),
+            .num_vertex_buffers         = static_cast<Uint32>(m_vertex_buffers.size()),
+            .vertex_attributes          = m_vertex_attributes.empty() ? nullptr : m_vertex_attributes.data(),
+            .num_vertex_attributes      = static_cast<Uint32>(m_vertex_attributes.size()),
+        };
+    }
+    else {
+        u32 pitch = 0;
+        for (const SDL_GPUVertexAttribute& attribute : vs_refl.vertex_attributes) {
+            pitch = std::max(pitch, attribute.offset + VertexElementFormatSize(attribute.format));
+        }
+
+        bool has_vertex_attributes = !vs_refl.vertex_attributes.empty();
+
+        m_vertex_buffers.clear();
+        if (has_vertex_attributes) {
+            m_vertex_buffers.push_back({
+                .slot               = 0,
+                .pitch              = pitch,
+                .input_rate         = m_vertex_input_rate_instance
+                    ? SDL_GPU_VERTEXINPUTRATE_INSTANCE
+                    : SDL_GPU_VERTEXINPUTRATE_VERTEX,
+                .instance_step_rate = 0,
+            });
+        }
+
+        m_create_info.vertex_input_state = {
+            .vertex_buffer_descriptions = m_vertex_buffers.empty() ? nullptr : m_vertex_buffers.data(),
+            .num_vertex_buffers         = static_cast<Uint32>(m_vertex_buffers.size()),
+            .vertex_attributes          = has_vertex_attributes ? vs_refl.vertex_attributes.data() : nullptr,
+            .num_vertex_attributes      = has_vertex_attributes ? static_cast<Uint32>(vs_refl.vertex_attributes.size()) : 0u,
+        };
+    }
 
     std::optional<GPUGraphicsPipeline> new_pipeline = CreateGPUGraphicsPipeline(
         m_create_info);
@@ -556,20 +592,6 @@ void GPUGraphicsPipelineEx::PushFSUniform(
         return;
     }
     SDL_PushGPUFragmentUniformData(command_buffer, it->second, ptr, static_cast<Uint32>(size));
-}
-
-bool GPUGraphicsPipelineEx::ReloadIfModified() {
-    std::error_code ec;
-    auto current = std::filesystem::last_write_time(m_path, ec);
-    if (ec) {
-        return false;
-    }
-    if (current == m_last_write_time) {
-        return true;
-    }
-
-    m_last_write_time = current;
-    return RebuildPipeline();
 }
 
 std::optional<GPUTextureEx> GPUTextureEx::Create(const SDL_GPUTextureCreateInfo& create_info, bool lazy) {
@@ -657,146 +679,131 @@ std::optional<GPUTransferBufferEx> GPUTransferBufferEx::Create(
     return transfer_buffer;
 }
 
-bool GPUTransferBufferEx::EnsureSize(u32 new_size) {
-    if (new_size > m_create_info.size) {
-        m_create_info.size = new_size;
-        auto new_transfer_buffer = CreateGPUTransferBuffer(m_create_info);
-        if (!new_transfer_buffer) {
-            LogError("Could not resize transfer buffer to new size {}", new_size);
-            return false;
-        }
-        m_res = std::move(new_transfer_buffer.value());
-    }
-    return true;
-}
-
-void GPUTransferBufferEx::Copy(void* ptr, size_t size, bool cycle) {
-    assert(m_res);
-
-    void* mem = SDL_MapGPUTransferBuffer(g_device, m_res.get(), cycle);
-    memcpy(mem, ptr, size);
-    SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
-}
-
-GPUTransferBufferEx::CopyOp GPUTransferBufferEx::ToBuffer(
-    const void* src,
-    u32 size,
-    const GPUBuffer& dst
-) {
-    return BufferCopy{
-        .src_ptr    = src,
-        .src_size   = size,
-        .dst_buffer = &dst,
-    };
-}
-
-GPUTransferBufferEx::CopyOp GPUTransferBufferEx::ToTexture(
-    const void* src,
-    u32 size,
-    const GPUTexture& dst,
-    const SDL_GPUTextureRegion& region,
-    u32 pixels_per_row,
-    u32 rows_per_layer,
-    u32 texel_size
-) {
-    return TextureCopy{
-        .src_ptr        = src,
-        .src_size       = size,
-        .dst_texture    = &dst,
-        .region         = region,
-        .pixels_per_row = pixels_per_row,
-        .rows_per_layer = rows_per_layer,
-        .texel_size     = texel_size,
-    };
-}
-
-namespace {
-u32 AlignUp(u32 value, u32 alignment) {
-    return (value + alignment - 1) / alignment * alignment;
-}
-}
-
-bool GPUTransferBufferEx::CopyAndUpload(
-    SDL_GPUCommandBuffer* command_buffer,
-    std::span<const CopyOp> copies,
-    bool cycle
-) {
-    // Lay out each copy in the transfer buffer, respecting per-copy alignment
-    struct Staged {
-        const CopyOp* copy;
-        u32           offset;
-    };
-    std::vector<Staged> staged;
-    staged.reserve(copies.size());
-
-    u32 total_size = 0;
-    for (const auto& copy : copies) {
-        u32 alignment = std::visit(overloaded{
-            [](const BufferCopy&) { return 4u; },
-            [](const TextureCopy& c) { return std::max(4u, c.texel_size); }
-        }, copy);
-
-        u32 src_size = std::visit([](const auto& c) { return c.src_size; }, copy);
-
-        total_size = AlignUp(total_size, alignment);
-        staged.push_back({ &copy, total_size });
-        total_size += src_size;
-    }
-
-    if (!EnsureSize(total_size)) {
+bool GPUTransferBufferEx::Map(bool cycle) {
+    assert(!m_mapped);
+    m_mapped_mem = SDL_MapGPUTransferBuffer(g_device, Get(), cycle);
+    if (m_mapped_mem == nullptr) {
         return false;
     }
 
-    // Stage the CPU data into the transfer buffer
-    void* mem = SDL_MapGPUTransferBuffer(g_device, m_res.get(), cycle);
-    for (const auto& s : staged) {
-        std::visit([&](const auto& c) {
-            memcpy((byte*)mem + s.offset, c.src_ptr, c.src_size);
-        }, *s.copy);
-    }
-    SDL_UnmapGPUTransferBuffer(g_device, m_res.get());
-
-    // Upload from the transfer buffer to the GPU resources
-    auto copy_pass = SDL_BeginGPUCopyPass(command_buffer);
-    for (const auto& s : staged) {
-        std::visit(overloaded{
-            [&](const BufferCopy& c) {
-                SDL_GPUTransferBufferLocation src{ m_res.get(), s.offset };
-                SDL_GPUBufferRegion dst{ c.dst_buffer->get(), 0, c.src_size };
-                SDL_UploadToGPUBuffer(copy_pass, &src, &dst, cycle);
-            },
-            [&](const TextureCopy& c) {
-                SDL_GPUTextureTransferInfo src{
-                    m_res.get(), s.offset, c.pixels_per_row, c.rows_per_layer
-                };
-                SDL_GPUTextureRegion dst = c.region;
-                dst.texture = c.dst_texture->get();
-                SDL_UploadToGPUTexture(copy_pass, &src, &dst, cycle);
-            }
-        }, *s.copy);
-    }
-    SDL_EndGPUCopyPass(copy_pass);
-
+    m_mapped = true;
+    m_offset = 0;
+    m_staged.clear();
     return true;
 }
 
-bool GPUTransferBufferEx::CopyAndUpload(
-    SDL_GPUCommandBuffer* command_buffer,
-    std::initializer_list<CopyOp> copies,
-    bool cycle
-) {
-    return CopyAndUpload(
-        command_buffer,
-        std::span<const CopyOp>(copies.begin(), copies.size()),
-        cycle
-    );
+void GPUTransferBufferEx::Unmap(bool flush) {
+    if (!m_mapped) {
+        LogWarn("Tried to unmap a transfer buffer that was already unmapped");
+        return;
+    }
+    SDL_UnmapGPUTransferBuffer(g_device, Get());
+    m_offset = 0;
+    m_mapped_mem = nullptr;
+    if (flush) {
+        m_staged.clear();
+    }
+    m_mapped = false;
 }
 
+void GPUTransferBufferEx::UnmapAndCopy(SDL_GPUCommandBuffer* command_buffer, bool cycle) {
+    Unmap(false);
+
+    auto* copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+
+    for (const auto& desc : m_staged) {
+        std::visit(overloaded {
+            [&](const SDL_GPUBufferRegion& region) {
+                SDL_GPUTransferBufferLocation src = {
+                    .transfer_buffer = Get(),
+                    .offset          = desc.offset
+                };
+                SDL_UploadToGPUBuffer(copy_pass, &src, &region, cycle);
+            },
+            [&](const SDL_GPUTextureRegion& region) {
+                SDL_GPUTextureTransferInfo src = {
+                    .transfer_buffer = Get(),
+                    .offset          = desc.offset,
+                    .pixels_per_row  = desc.pixels_per_row,
+                    .rows_per_layer  = desc.rows_per_layer,
+                };
+                SDL_UploadToGPUTexture(copy_pass, &src, &region, cycle);
+            }
+        }, desc.region);
+    }
+
+    SDL_EndGPUCopyPass(copy_pass);
+    m_staged.clear();
+}
+
+bool GPUTransferBufferEx::StageBuffer(GPUBuffer& buffer, const void* data, size_t size, u32 dst_offset) {
+    assert(m_mapped);
+
+    if (m_offset + size > m_create_info.size) {
+        LogError("Transfer buffer capacity exceeded: {} > {}", m_offset + size, m_create_info.size);
+        return false;
+    }
+    m_staged.push_back(CopyDesc{
+        .region = SDL_GPUBufferRegion{
+            .buffer = buffer.get(),
+            .offset = dst_offset,
+            .size   = static_cast<u32>(size),
+        },
+        .offset = m_offset,
+    });
+    memcpy((byte*)m_mapped_mem + m_offset, data, size);
+    m_offset += size;
+    return true;
+}
+
+bool GPUTransferBufferEx::StageTexture(
+    GPUTexture& texture,
+    const void* data, size_t size,
+    u32 width, u32 height,
+    u32 pixels_per_row, u32 rows_per_layer
+) {
+    assert(m_mapped && "Transform buffer must be mapped when staging resources");
+
+    auto prev_offset = m_offset;
+
+    constexpr auto MAX_TEXEL_SIZE = 32; // Note: for DirectX, this should 256
+    void* offset_ptr = AlignPtrUp((byte*)m_mapped_mem + m_offset, MAX_TEXEL_SIZE);
+    m_offset = (byte*)offset_ptr - (byte*)m_mapped_mem;
+
+    if (m_offset + size > m_create_info.size) {
+        LogError("Transfer buffer capacity exceeded: {} > {}", m_offset + size, m_create_info.size);
+        m_offset = prev_offset;
+        return false;
+    }
+    m_staged.push_back(CopyDesc{
+        .region = SDL_GPUTextureRegion{
+            .texture   = texture.get(),
+            .mip_level = 0,
+            .layer     = 0,
+            .x         = 0,
+            .y         = 0,
+            .z         = 0,
+            .w         = width,
+            .h         = height,
+            .d         = 1
+        },
+        .offset         = m_offset,
+        .pixels_per_row = pixels_per_row ? pixels_per_row : width,
+        .rows_per_layer = rows_per_layer ? rows_per_layer : height
+    });
+    memcpy(offset_ptr, data, size);
+    m_offset += size;
+    return true;
+}
+
+bool GPUTransferBufferEx::StageTexture(GPUTextureEx& texture, const void* data, size_t size) {
+    return StageTexture(texture.GetUnique(), data, size, texture.GetWidth(), texture.GetHeight());
+}
 
 //
 // Shader utilities; mainly used internally
 //
-std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLanguage stage, const ShaderDefineVector& defines) {
+std::optional<std::vector<u32>> CompileShader(const std::string& shader_source, EShLanguage stage, const ShaderDefineVector& defines) {
     // Initialize glslang on first call of CompileShader()
     static const bool glslang_initialized = glslang::InitializeProcess();
     if (!glslang_initialized) {
@@ -804,12 +811,7 @@ std::optional<std::vector<u32>> CompileShader(const std::string& path, EShLangua
         return std::nullopt;
     }
 
-    std::optional<std::string> source = ReadFile(path);
-    if (!source) {
-        LogError("Failed to read shader file: {}", path);
-        return std::nullopt;
-    }
-    const char* c_source = source->c_str();
+    const char* c_source = shader_source.c_str();
 
     glslang::TShader shader(stage);
     shader.setStrings(&c_source, 1);

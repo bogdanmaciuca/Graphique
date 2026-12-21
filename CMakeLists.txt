@@ -79,35 +79,38 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(assimp)
 
 # Vendored libraries
+add_subdirectory(vendor/FastNoiseLite)
 add_subdirectory(vendor/imgui)
 add_subdirectory(vendor/imguizmo)
 add_subdirectory(vendor/stb)
 
 # Voxelino
+option(DRAW_NORMALS "Enable normal rendering on objects" ON)
+
 add_executable(${PROJECT_NAME} ${SRCS})
-
 target_compile_options(${PROJECT_NAME} PRIVATE -freflection)
-
 target_include_directories(${PROJECT_NAME} PRIVATE src)
-
-target_precompile_headers(${PROJECT_NAME} PUBLIC src/pch.hpp)
-
-target_compile_definitions(${PROJECT_NAME}
-    PUBLIC
-    FL_DEBUG=$<$<CONFIG:Debug>:1>$<$<NOT:$<CONFIG:Debug>>:0>
+target_precompile_headers(${PROJECT_NAME} PRIVATE src/pch.hpp)
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    # Debug macro
+    VX_DEBUG=$<$<CONFIG:Debug>:1>$<$<NOT:$<CONFIG:Debug>>:0>
+    # Options
+    $<$<BOOL:${VX_DRAW_NORMALS}>:DRAW_NORMALS>
 )
 
 target_link_libraries(${PROJECT_NAME} PUBLIC
     SDL3::SDL3
+    assimp::assimp
     glm::glm
+    glslang::SPIRV
     glslang::glslang
     glslang::glslang-default-resource-limits
-    glslang::SPIRV
     spirv-reflect-static
+
+    FastNoiseLite
     imgui
     imguizmo
     stb
-    assimp::assimp
 )
 
 

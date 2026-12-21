@@ -1,18 +1,14 @@
-#include "core/bit_set.hpp"
 #include "core/helpers/imgui.hpp"
 #include "core/helpers/gpu.hpp"
+#include "core/input.hpp"
 #include "core/log.hpp"
 #include "core/main_loop.hpp"
 #include "core/timer.hpp"
-#include "core/util.hpp"
 #include "renderer/renderer.hpp"
-#include "renderer/model_loader.hpp"
-
-constexpr int WND_W = 1200;
-constexpr int WND_H = 800;
+#include "voxels/brick.hpp"
 
 int main() {
-    GPUContext context("Voxelino", WND_W, WND_H);
+    GPUContext context("Voxelino", 1200, 800);
     ImGuiHelper imgui;
 
     const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -21,22 +17,14 @@ int main() {
         .format = SDL_GetGPUSwapchainTextureFormat(g_device, g_window),
         .usage  = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
     }, true).value();
-
     ControlPanelAndScene control_panel_and_scene(scene_texture);
 
-    Renderer renderer(scene_texture.GetFormat());
-
-    ModelLoader model_loader;
-    auto command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
-    Model model = model_loader.Load(command_buffer, "assets/models/pistollo.glb", {VA_POS, VA_NORMAL, VA_UV}).value();
+    AssetManager asset_manager;
+    auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
+    AssetRef<Model> pistollo = asset_manager.LoadModel("assets/models/pistollo.glb", command_buffer).value();
     SubmitGPUCommandBufferAndWait(command_buffer);
 
-    auto model_pipeline = renderer.CreatePipeline("shaders/model.glsl");
-    RenderObject render_object = {
-        .model     = std::move(model),
-        .pipeline  = &model_pipeline,
-        .transform = mat4(1.0f)
-    };
+    Renderer renderer(asset_manager,scene_texture.GetFormat());
 
     MainLoop({
         .on_event = [&](const SDL_Event& event) -> bool {
@@ -57,7 +45,7 @@ int main() {
             u32 swapchain_width,
             u32 swapchain_height
         ) {
-            model_pipeline.ReloadIfModified();
+            asset_manager.ReloadAssetsIfModified(command_buffer);
 
             if (control_panel_and_scene.SceneIsFocused() && !ImGuizmo::IsUsingAny()) {
                 renderer.ProcessCameraInput([&](Camera& cam) {
@@ -81,11 +69,19 @@ int main() {
             imgui.NewFrame();
 
             control_panel_and_scene.BeginControlPanel();
-            renderer.ImGuiSection();
+            GenerateImGuiFor<true>(renderer, "Renderer");
             control_panel_and_scene.EndControlPanel();
 
             control_panel_and_scene.BeginScene();
-            renderer.DrawObject(render_object);
+
+            RenderList render_list;
+            render_list.Append(pistollo->MakeRenderCommand(mat4(1.0f), { RCF_MESH, RCF_VERTICES }));
+            render_list.Append(pistollo->MakeRenderCommand(
+                glm::translate(glm::rotate(mat4(1.0f), 1.7f, vec3(1.0f)), vec3(1, 0, 0)),
+                { RCF_MESH, RCF_NORMALS }
+            ));
+            renderer.PushRenderList(render_list);
+
             renderer.RenderFrame(
                 command_buffer,
                 scene_texture.Get(),

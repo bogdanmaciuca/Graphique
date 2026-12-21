@@ -9,7 +9,7 @@ enum class CameraMovement {
 
 constexpr float DEFAULT_YAW         = -90.0;
 constexpr float DEFAULT_PITCH       =  0.0;
-constexpr float DEFAULT_SPEED       =  2.5;
+constexpr float DEFAULT_SPEED       =  1.0;
 constexpr float DEFAULT_SENSITIVITY =  0.1;
 
 class Camera {
