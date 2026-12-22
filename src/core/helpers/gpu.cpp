@@ -425,12 +425,19 @@ void GPUComputePipelineEx::DispatchAsPass(
     }
 
     std::inplace_vector<SDL_GPUStorageBufferReadWriteBinding, 8> sdl_buffer_bindings;
+    std::inplace_vector<SDL_GPUBuffer*, 8> sdl_readonly_buffers;
     sdl_buffer_bindings.reserve(m_buffer_bindings.size());
+    sdl_readonly_buffers.reserve(m_buffer_bindings.size());
     for (const auto& binding : m_buffer_bindings) {
-        sdl_buffer_bindings.push_back(SDL_GPUStorageBufferReadWriteBinding{
-            .buffer = binding.buffer.get(),
-            .cycle  = binding.cycle,
-        });
+        if (binding.readonly) {
+            sdl_readonly_buffers.push_back(binding.buffer.get());
+        }
+        else {
+            sdl_buffer_bindings.push_back(SDL_GPUStorageBufferReadWriteBinding{
+                .buffer = binding.buffer.get(),
+                .cycle  = binding.cycle,
+            });
+        }
     }
 
     SDL_GPUComputePass* compute_pass = SDL_BeginGPUComputePass(
@@ -439,6 +446,12 @@ void GPUComputePipelineEx::DispatchAsPass(
         sdl_buffer_bindings.data(), static_cast<Uint32>(sdl_buffer_bindings.size())
     );
     SDL_BindGPUComputePipeline(compute_pass, Get());
+    if (!sdl_readonly_buffers.empty()) {
+        SDL_BindGPUComputeStorageBuffers(
+            compute_pass, 0,
+            sdl_readonly_buffers.data(), static_cast<Uint32>(sdl_readonly_buffers.size())
+        );
+    }
 
     u32 groupcount_x = (work_x + m_thread_count_x - 1) / m_thread_count_x;
     u32 groupcount_y = (work_y + m_thread_count_y - 1) / m_thread_count_y;

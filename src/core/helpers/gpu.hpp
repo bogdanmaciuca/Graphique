@@ -148,6 +148,7 @@ struct GPUStorageTextureRWBinding {
 struct GPUStorageBufferRWBinding {
     GPUBuffer& buffer;
     bool cycle = false;
+    bool readonly = false;
 };
 
 struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {

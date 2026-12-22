@@ -69,7 +69,7 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
 
     // Index buffer
     auto index_buffer_opt = CreateGPUBuffer({
-        .usage = SDL_GPU_BUFFERUSAGE_INDEX,
+        .usage = SDL_GPU_BUFFERUSAGE_INDEX | (VX_DEBUG ? SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ : 0),
         .size  = static_cast<u32>(indices.size() * sizeof(u32))
     });
     if (!index_buffer_opt) {

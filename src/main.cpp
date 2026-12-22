@@ -76,7 +76,7 @@ int main() {
             control_panel_and_scene.BeginScene();
 
             RenderList render_list;
-            render_list.Append(pistollo->MakeRenderCommand(mat4(1.0f), { RCF_MESH, RCF_VERTICES }));
+            render_list.Append(pistollo->MakeRenderCommand(mat4(1.0f), { RCF_WIREFRAME, RCF_VERTICES }));
             render_list.Append(pistollo->MakeRenderCommand(
                 glm::translate(glm::rotate(mat4(1.0f), 1.7f, vec3(1.0f)), vec3(1, 0, 0)),
                 { RCF_MESH, RCF_NORMALS }

@@ -55,6 +55,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         }
     }).value();
 
+    // Normals pipeline
     m_normals.pipeline = asset_manager.LoadGraphicsPipeline("shaders/object_normals.glsl", {
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
@@ -69,6 +70,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         },
     }, {}, true).value();
 
+    // Vertices pipeline
     m_points.pipeline = asset_manager.LoadGraphicsPipeline("shaders/object_points.glsl", {
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
@@ -82,6 +84,25 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
             .has_depth_stencil_target  = true,
         },
     }, {}, true).value();
+
+    // Wireframe manager
+    m_wireframe.manager = WireframeManager::Create(asset_manager).value();
+
+    // Wireframe pipeline
+    m_wireframe.pipeline = asset_manager.LoadGraphicsPipeline("shaders/wireframe.glsl", {
+        .primitive_type = SDL_GPU_PRIMITIVETYPE_LINELIST,
+        .depth_stencil_state = {
+            .compare_op         = SDL_GPU_COMPAREOP_LESS,
+            .enable_depth_test  = true,
+            .enable_depth_write = true,
+        },
+        .target_info = {
+            .color_target_descriptions = &color_target,
+            .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+            .has_depth_stencil_target  = true,
+        },
+    }).value();
 
     // Mesh sampler
     m_mesh_sampler = CreateGPUSampler({}).value();
@@ -167,6 +188,19 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
             m_normals.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
             BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
             SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
+        });
+    }
+
+    // Mesh wireframe
+    if (m_wireframe.enable) {
+        SDL_BindGPUGraphicsPipeline(render_pass, m_wireframe.pipeline->Get());
+        m_wireframe.pipeline->PushFSUniform(command_buffer, "Color", m_wireframe.color);
+        m_render_list.View({ RCF_WIREFRAME }, [&](const RenderCommand& command) {
+            m_wireframe.pipeline->PushVSUniform(command_buffer, "MVP", projection * view * command.transform);
+            auto line_index_buffer_opt = m_wireframe.manager.Get(*command.index_buffer, command.indices_num);
+            auto& [wireframe_index_buffer, wireframe_indices_num] = *line_index_buffer_opt;
+            BindVertexAndIndexBuffers(render_pass, *command.vertex_buffer, wireframe_index_buffer);
+            SDL_DrawGPUIndexedPrimitives(render_pass, wireframe_indices_num, 1, 0, 0, 0);
         });
     }
 
