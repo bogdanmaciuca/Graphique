@@ -6,18 +6,33 @@ SDL_GPUDevice* g_device;
 SDL_Window*    g_window;
 
 GPUContext::GPUContext(const std::string& title, int width, int height) {
+    // Window
     g_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_RESIZABLE);
     if (g_window == nullptr) {
         LogError("Could not create window: {}. Exitting.", SDL_GetError());
         exit(1);
     }
 
-    g_device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, VX_DEBUG, nullptr);
+    // GPU device
+    // std::array device_extensions = {
+    // };
+    // SDL_GPUVulkanOptions vulkan_options = {
+    //     .device_extension_count = device_extensions.size(),
+    //     .device_extension_names = device_extensions.data(),
+    // };
+    SDL_PropertiesID device_properties = SDL_CreateProperties();
+    SDL_SetBooleanProperty(device_properties, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, VX_DEBUG);
+    SDL_SetBooleanProperty(device_properties, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    // SDL_SetPointerProperty(device_properties, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vulkan_options);
+    g_device = SDL_CreateGPUDeviceWithProperties(device_properties);
     if (g_device == nullptr) {
         LogError("Could not create GPU device: {}. Exitting.", SDL_GetError());
         exit(1);
     }
+    SDL_DestroyProperties(device_properties);
 
+
+    // Claim window for GPU device
     if (!SDL_ClaimWindowForGPUDevice(g_device, g_window)) {
         LogError("Could not claim window for GPU device: {}", SDL_GetError());
     }

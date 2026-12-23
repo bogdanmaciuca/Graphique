@@ -22,10 +22,13 @@ struct BitSet {
 
     constexpr operator bool() const;
     constexpr bool Contains(T val) const;
+    constexpr bool Contains(BitSet<T> other) const;
 
     constexpr bool operator==(const BitSet&) const = default;
     constexpr BitSet operator|(T val) const;
+    constexpr BitSet operator|(BitSet<T> other) const;
     constexpr BitSet operator&(T val) const;
+    constexpr BitSet operator&(BitSet<T> other) const;
     constexpr BitSet& operator|=(T val);
     constexpr BitSet& operator&=(T val);
 
@@ -66,6 +69,13 @@ constexpr bool BitSet<T, B>::Contains(T val) const {
     return static_cast<bool>(*this & val);
 }
 
+// Contains(BitSet<T>)
+template<typename T, std::unsigned_integral B>
+requires std::is_enum_v<T>
+constexpr bool BitSet<T, B>::Contains(BitSet<T> val) const {
+    return static_cast<bool>(*this & val);
+}
+
 // operator |
 template<typename T, std::unsigned_integral B>
 requires std::is_enum_v<T>
@@ -75,12 +85,30 @@ constexpr BitSet<T, B> BitSet<T, B>::operator|(T val) const {
     return result;
 }
 
+// operator | (BitSet<T>)
+template<typename T, std::unsigned_integral B>
+requires std::is_enum_v<T>
+constexpr BitSet<T, B> BitSet<T, B>::operator|(BitSet<T> other) const {
+    BitSet<T, B> result = *this;
+    result.mask |=  other.mask;
+    return result;
+}
+
 // operator &
 template<typename T, std::unsigned_integral B>
 requires std::is_enum_v<T>
 constexpr BitSet<T, B> BitSet<T, B>::operator&(T val) const {
     BitSet<T, B> result = *this;
     result.mask &= 1ull << (u64)val;
+    return result;
+}
+
+// operator & (BitSet<T>)
+template<typename T, std::unsigned_integral B>
+requires std::is_enum_v<T>
+constexpr BitSet<T, B> BitSet<T, B>::operator&(BitSet<T> other) const {
+    BitSet<T, B> result = *this;
+    result.mask &= other.mask;
     return result;
 }
 

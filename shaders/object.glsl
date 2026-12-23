@@ -28,8 +28,6 @@ layout(set = 2, binding = 0) uniform sampler2D albedo;
 
 layout(location = 0) out vec4 frag_color;
 
-#define WF_WIDTH 0.1
-
 void main() {
     frag_color = texture(albedo, v_uv);
 }

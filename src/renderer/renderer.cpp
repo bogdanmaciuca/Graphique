@@ -37,7 +37,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         }
     }).value();
 
-    // Object pipeline
+    // Mesh pipeline
     m_mesh_pipeline = asset_manager.LoadGraphicsPipeline("shaders/object.glsl", {
         .rasterizer_state = {
             .cull_mode = SDL_GPU_CULLMODE_BACK,
@@ -55,6 +55,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         }
     }).value();
 
+    // Normals pipeline
     m_normals.pipeline = asset_manager.LoadGraphicsPipeline("shaders/object_normals.glsl", {
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
@@ -69,15 +70,65 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         },
     }, {}, true).value();
 
+    // Vertices pipeline
     m_points.pipeline = asset_manager.LoadGraphicsPipeline("shaders/object_points.glsl", {
+        .depth_stencil_state = {
+            .compare_op         = SDL_GPU_COMPAREOP_LESS,
+            .enable_depth_test  = true,
+            .enable_depth_write = false,
+        },
         .target_info = {
             .color_target_descriptions = &color_target,
             .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+            .has_depth_stencil_target  = true,
         },
     }, {}, true).value();
 
-    // Object sampler
+    // Wireframe manager
+    m_wireframe.manager = WireframeManager::Create(asset_manager).value();
+
+    // Wireframe pipeline
+    m_wireframe.pipeline = asset_manager.LoadGraphicsPipeline("shaders/wireframe.glsl", {
+        .primitive_type = SDL_GPU_PRIMITIVETYPE_LINELIST,
+        .depth_stencil_state = {
+            .compare_op         = SDL_GPU_COMPAREOP_LESS,
+            .enable_depth_test  = true,
+            .enable_depth_write = true,
+        },
+        .target_info = {
+            .color_target_descriptions = &color_target,
+            .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+            .has_depth_stencil_target  = true,
+        },
+    }).value();
+
+    // Mesh sampler
     m_mesh_sampler = CreateGPUSampler({}).value();
+
+    // Sprites
+    m_sprite_pipeline = asset_manager.LoadGraphicsPipeline("shaders/sprite.glsl", {
+        .depth_stencil_state = {
+            .compare_op         = SDL_GPU_COMPAREOP_LESS,
+            .enable_depth_test  = true,
+            .enable_depth_write = true,
+        },
+        .target_info = {
+            .color_target_descriptions = &color_target,
+            .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+            .has_depth_stencil_target  = true,
+        },
+    }).value();
+    m_sprite_sampler = CreateGPUSampler({
+        .min_filter     = SDL_GPU_FILTER_LINEAR,
+        .mag_filter     = SDL_GPU_FILTER_LINEAR,
+        .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+    }).value();
+
 }
 
 void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_camera) {
@@ -102,11 +153,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
     // Meshes
     SDL_BindGPUGraphicsPipeline(render_pass, m_mesh_pipeline->Get());
-    for (const auto& command : m_render_list) {
-        if (!command.flags.Contains(RCF_MESH)) {
-            continue;
-        }
-
+    m_render_list.View({ RCF_MESH }, [&](const RenderCommand& command) {
         mat4 mvp = projection * view * command.transform;
         m_mesh_pipeline->PushVSUniform(command_buffer, "MVP", mvp);
 
@@ -124,8 +171,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         else {
             SDL_DrawGPUIndexedPrimitives(render_pass, command.indices_num, 1, 0, 0, 0);
         }
-
-    }
+    });
 
     // Mesh normals
     if (m_normals.enable) {
@@ -138,14 +184,54 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         m_normals.pipeline->PushVSUniform(command_buffer, "Settings", m_normals.settings);
         m_normals.pipeline->PushFSUniform(command_buffer, "Color", m_normals.color);
 
-        for (const auto& command : m_render_list) {
-            if (!command.flags.Contains(RCF_NORMALS)) {
-                continue;
-            }
+        m_render_list.View({ RCF_NORMALS }, [&](const RenderCommand& command) {
             m_normals.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
             BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
             SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
-        }
+        });
+    }
+
+    // Mesh wireframe
+    if (m_wireframe.enable) {
+        SDL_BindGPUGraphicsPipeline(render_pass, m_wireframe.pipeline->Get());
+        m_wireframe.pipeline->PushFSUniform(command_buffer, "Color", m_wireframe.color);
+        m_render_list.View({ RCF_WIREFRAME }, [&](const RenderCommand& command) {
+            m_wireframe.pipeline->PushVSUniform(command_buffer, "MVP", projection * view * command.transform);
+            auto line_index_buffer_opt = m_wireframe.manager.Get(*command.index_buffer, command.indices_num);
+            auto& [wireframe_index_buffer, wireframe_indices_num] = *line_index_buffer_opt;
+            BindVertexAndIndexBuffers(render_pass, *command.vertex_buffer, wireframe_index_buffer);
+            SDL_DrawGPUIndexedPrimitives(render_pass, wireframe_indices_num, 1, 0, 0, 0);
+        });
+    }
+
+    // Sprites
+    SDL_BindGPUGraphicsPipeline(render_pass, m_sprite_pipeline->Get());
+    m_sprite_pipeline->PushVSUniform(command_buffer, "Resolution", vec2(width, height));
+    m_render_list.View({ RCF_SPRITE }, [&](const RenderCommand& command) {
+        m_sprite_pipeline->PushVSUniform(command_buffer, "MVP", projection * view * command.transform);
+        m_sprite_pipeline->PushVSUniform(command_buffer, "Size", command.size);
+        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{.texture = *command.texture, .sampler = m_sprite_sampler });
+        SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
+    });
+
+    // Transparent stuff now
+
+    // Mesh vertices
+    if (m_points.enable) {
+        SDL_BindGPUGraphicsPipeline(render_pass, m_points.pipeline->Get());
+        m_points.pipeline->PushVSUniform(command_buffer, "Camera", Points::VSCamera{
+            .view_proj  = projection * view,
+            .cam_pos    = m_camera.GetPosition(),
+        });
+        m_points.settings.resolution = vec2(width, height);
+        m_points.pipeline->PushVSUniform(command_buffer, "Settings", m_points.settings);
+        m_points.pipeline->PushFSUniform(command_buffer, "Color", m_points.color);
+
+        m_render_list.View({ RCF_VERTICES }, [&](const RenderCommand& command) {
+            m_points.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
+            BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
+            SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
+        });
     }
 
     // Grid (must be last because it uses transparency for antialiasing)
@@ -160,33 +246,6 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
 
     SDL_EndGPURenderPass(render_pass);
-
-    // Separate render pass for sampling from depth texture for vertices rendering
-    if (m_points.enable) {
-        render_pass = BeginGPURenderPass(command_buffer, texture, false);
-
-        SDL_BindGPUGraphicsPipeline(render_pass, m_points.pipeline->Get());
-        m_points.pipeline->PushVSUniform(command_buffer, "Camera", Points::VSCamera{
-            .view_proj  = projection * view,
-            .cam_pos    = m_camera.GetPosition(),
-        });
-        m_points.settings.resolution = vec2(width, height);
-        m_points.pipeline->PushVSUniform(command_buffer, "Settings", m_points.settings);
-        m_points.pipeline->PushFSUniform(command_buffer, "Color", m_points.color);
-
-        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ m_depth_texture.GetUnique(), m_depth_sampler });
-
-        for (const auto& command : m_render_list) {
-            if (!command.flags.Contains(RCF_VERTICES)) {
-                continue;
-            }
-            m_points.pipeline->PushVSUniform(command_buffer, "Model", command.transform);
-            BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
-            SDL_DrawGPUPrimitives(render_pass, 6, command.vertices_num, 0, 0);
-        }
-
-        SDL_EndGPURenderPass(render_pass);
-    }
 
     m_render_list.Clear();
 }

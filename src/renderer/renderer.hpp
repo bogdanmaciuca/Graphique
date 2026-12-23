@@ -5,6 +5,7 @@
 #include "core/helpers/gpu.hpp"
 #include "core/helpers/imgui.hpp"
 #include "render_list.hpp"
+#include "wireframe_manager.hpp"
 
 struct Renderer {
     Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_target_format);
@@ -118,5 +119,18 @@ private:
         [[=IGIgnore]]
         AssetRef<GPUGraphicsPipelineEx> pipeline;
     } m_points;
+
+    // Wireframe rendering
+    struct Wireframe {
+        bool enable = VX_DEBUG;
+        vec4 color  = vec4(0.0, 0.0, 0.0, 1.0);
+
+        WireframeManager                manager;
+        AssetRef<GPUGraphicsPipelineEx> pipeline;
+    } m_wireframe;
+
+    // Sprites
+    AssetRef<GPUGraphicsPipelineEx> m_sprite_pipeline;
+    GPUSampler                      m_sprite_sampler;
 };
 

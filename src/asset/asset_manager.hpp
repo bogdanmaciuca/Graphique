@@ -2,6 +2,7 @@
 #include "core/helpers/gpu.hpp"
 #include "core/pool.hpp"
 #include "model.hpp"
+#include "sprite.hpp"
 
 struct AssetManager;
 
@@ -27,6 +28,7 @@ private:
     AssetManager* m_manager = nullptr;
 };
 
+// TODO: batch LoadModel and LoadSprite calls into a single transfer buffer and copy pass
 struct AssetManager {
     static constexpr u32 DEFAULT_TRANSFER_BUFFER_SIZE = 4 * 1024 * 1024;
 
@@ -35,19 +37,24 @@ struct AssetManager {
     std::optional<AssetRef<GPUComputePipelineEx>> LoadComputePipeline(
         const std::string& path,
         const ShaderDefineVector& defines = {});
+
     std::optional<AssetRef<GPUGraphicsPipelineEx>> LoadGraphicsPipeline(
         const std::string& path,
         const SDL_GPUGraphicsPipelineCreateInfo& create_info,
         const ShaderDefineVector& defines = {},
         bool vertex_input_rate_instance = false);
+
     std::optional<AssetRef<Model>> LoadModel(const std::string& path, SDL_GPUCommandBuffer* command_buffer);
+
+    std::optional<AssetRef<Sprite>> LoadSprite(const std::string& path, SDL_GPUCommandBuffer* command_buffer);
 
     void ReloadAssetsIfModified(SDL_GPUCommandBuffer* command_buffer);
 private:
     using Resource = std::variant<
         GPUComputePipelineEx,
         GPUGraphicsPipelineEx,
-        Model
+        Model,
+        Sprite
     >;
 
     struct Asset {

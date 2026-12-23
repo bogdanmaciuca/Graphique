@@ -1,0 +1,32 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std140, set = 2, binding = 0) uniform TriIndicesNum {
+    uint tri_indices_num;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer TriIndices {
+    uint tri_indices[];
+};
+
+layout(std430, set = 1, binding = 0) writeonly buffer LineIndices {
+    uint line_indices[];
+};
+
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= tri_indices_num) return;
+
+    uint i0 = tri_indices[id * 3 + 0];
+    uint i1 = tri_indices[id * 3 + 1];
+    uint i2 = tri_indices[id * 3 + 2];
+
+    line_indices[id * 6 + 0] = i0;
+    line_indices[id * 6 + 1] = i1;
+    line_indices[id * 6 + 2] = i1;
+    line_indices[id * 6 + 3] = i2;
+    line_indices[id * 6 + 4] = i2;
+    line_indices[id * 6 + 5] = i0;
+}
+
