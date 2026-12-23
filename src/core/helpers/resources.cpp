@@ -7,7 +7,7 @@ SDL_Window*    g_window;
 
 GPUContext::GPUContext(const std::string& title, int width, int height) {
     // Window
-    g_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_RESIZABLE);
+    g_window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_MAXIMIZED);
     if (g_window == nullptr) {
         LogError("Could not create window: {}. Exitting.", SDL_GetError());
         exit(1);

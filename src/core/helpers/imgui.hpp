@@ -144,7 +144,8 @@ template<bool IgnoreByDefault = false, typename T>
 void GenerateImGuiFor(T& v, const char* section_label = nullptr) {
     ImGuiTreeNodeFlags flags =
         ImGuiTreeNodeFlags_Framed |
-        ImGuiTreeNodeFlags_SpanAvailWidth;
+        ImGuiTreeNodeFlags_SpanAvailWidth |
+        ImGuiTreeNodeFlags_DrawLinesToNodes;
     if (!section_label || ImGui::TreeNodeEx(section_label, flags)) {
         template for (constexpr auto member : StaticArrayOfFields<T>()) {
             constexpr bool has_ignore = HasAnnotation(member, IGIgnore);
