@@ -35,7 +35,7 @@ void main() {
 
     vec3 center_pos = (model * vec4(a_pos, 1.0)).xyz;
 
-    vec3 up = normalize(a_normal);
+    vec3 up = normalize((model * vec4(a_normal, 0.0)).xyz);
     vec3 world_pos = center_pos + up * (corner_offset.y * height);
 
     vec4 clip_pos = view_proj * vec4(world_pos, 1.0);
