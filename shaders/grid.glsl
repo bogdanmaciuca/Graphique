@@ -130,7 +130,15 @@ void main() {
 
     vec3 hit = r.origin + r.dir * t;
 
-    frag_color = GetColorFromPoints(hit) + GetColorFromLines(hit);
+    vec4 points = GetColorFromPoints(hit);
+    vec4 lines  = GetColorFromLines(hit);
+
+    // Straight-alpha "over" compositing (points on top of lines)
+    float out_a = points.a + lines.a * (1.0 - points.a);
+    vec3  out_rgb = (points.rgb * points.a + lines.rgb * lines.a * (1.0 - points.a))
+                    / max(out_a, 1e-5);
+
+    frag_color = vec4(out_rgb, out_a);
     gl_FragDepth = WorldToNDC(hit).z;
 }
 

@@ -38,7 +38,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
     }).value();
 
     // Mesh pipeline
-    m_mesh_pipeline = asset_manager.LoadGraphicsPipeline("shaders/object.glsl", {
+    m_mesh_pipeline = asset_manager.LoadGraphicsPipeline("shaders/mesh.glsl", {
         .rasterizer_state = {
             .cull_mode = SDL_GPU_CULLMODE_BACK,
         },
@@ -56,7 +56,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
     }).value();
 
     // Normals pipeline
-    m_normals.pipeline = asset_manager.LoadGraphicsPipeline("shaders/object_normals.glsl", {
+    m_normals.pipeline = asset_manager.LoadGraphicsPipeline("shaders/mesh_normals.glsl", {
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
             .enable_depth_test  = true,
@@ -71,7 +71,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
     }, {}, true).value();
 
     // Vertices pipeline
-    m_points.pipeline = asset_manager.LoadGraphicsPipeline("shaders/object_points.glsl", {
+    m_points.pipeline = asset_manager.LoadGraphicsPipeline("shaders/mesh_points.glsl", {
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
             .enable_depth_test  = true,
@@ -89,7 +89,7 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
     m_wireframe.manager = WireframeManager::Create(asset_manager).value();
 
     // Wireframe pipeline
-    m_wireframe.pipeline = asset_manager.LoadGraphicsPipeline("shaders/wireframe.glsl", {
+    m_wireframe.pipeline = asset_manager.LoadGraphicsPipeline("shaders/mesh_wireframe.glsl", {
         .primitive_type = SDL_GPU_PRIMITIVETYPE_LINELIST,
         .depth_stencil_state = {
             .compare_op         = SDL_GPU_COMPAREOP_LESS,
@@ -137,6 +137,44 @@ void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_ca
 
 void Renderer::ModifyFOV(float delta) {
     m_fov += delta;
+}
+
+void Renderer::GenerateImGui() {
+    IG_SUBSECTION("Renderer", {
+        IGSeparator("FOV");
+        IGInput("FOV",        m_fov, 30.0f, 120.0f);
+        IGInput("Far plane",  m_far, 10.0f, 500.0f);
+        IGInput("Near plane", m_near, 1e-5f, 1e-1f);
+
+        IG_SUBSECTION("Debug", {
+            IGSeparator("Grid lines");
+            IGInput("Line color",       m_grid_settings.line_color);
+            IGInput("Line width",       m_grid_settings.line_width,     0.0f, 5.0f);
+            IGInput("Line fade (near)", m_grid_settings.line_fade_near, 0.0f, 1.0f);
+            IGInput("Line fade (far)",  m_grid_settings.line_fade_far,  1.0f, 50.0f);
+
+            IGSeparator("Grid points");
+            IGInput("Point color",       m_grid_settings.point_color);
+            IGInput("Point radius",      m_grid_settings.point_radius,    0.0f, 5.0f);
+            IGInput("Point fade (near)", m_grid_settings.point_fade_near, 0.0f, 1.0f);
+            IGInput("Point fade (far)",  m_grid_settings.point_fade_far,  1.0f, 50.0f);
+
+            IGSeparator("Vertices");
+            IGInput("Enable vertices", m_points.enable);
+            IGInput("Vertices color",  m_points.color);
+            IGInput("Vertices size",   m_points.settings.size);
+
+            IGSeparator("Normals");
+            IGInput("Enable normals", m_normals.enable);
+            IGInput("Normals color",  m_normals.color);
+            IGInput("Normals width",  m_normals.settings.width);
+            IGInput("Normals height", m_normals.settings.height);
+
+            IGSeparator("Wireframe");
+            IGInput("Enable wireframe", m_wireframe.enable);
+            IGInput("Wireframe Color",  m_wireframe.color);
+        });
+    });
 }
 
 void Renderer::PushRenderList(const RenderList& list) {

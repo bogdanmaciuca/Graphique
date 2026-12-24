@@ -15,17 +15,18 @@ ImGuiHelper::ImGuiHelper() {
 
     // Style
     ImGuiStyle& style = ImGui::GetStyle();
-    style.FontSizeBase = 18.0f;
+    style.FontSizeBase = 16.0f;
 
-    style.Alpha = 1.0f;
-    style.WindowPadding = ImVec2(8.0f, 8.0f);
-    style.WindowRounding = 5.0f;
-    style.WindowBorderSize = 0.0f;
-    style.PopupRounding = 5.0f;
-    style.FrameRounding = 5.0f;
-    style.FrameBorderSize = 0.0f;
-    style.TreeLinesSize = 2.0f;
-    style.TreeLinesRounding = 5.0f;
+    style.Alpha              = 1.0f;
+    style.WindowPadding      = ImVec2(8.0f, 8.0f);
+    style.WindowRounding     = 5.0f;
+    style.WindowBorderSize   = 0.0f;
+    style.PopupRounding      = 5.0f;
+    style.FrameRounding      = 5.0f;
+    style.FrameBorderSize    = 0.0f;
+    style.TreeLinesSize      = 2.0f;
+    style.TreeLinesRounding  = 5.0f;
+    style.SeparatorTextAlign = ImVec2(0.33f, 0.5f);
 
     // Curtesy of github:abnaclut
     ImVec4* colors = ImGui::GetStyle().Colors;
@@ -137,7 +138,7 @@ void ControlPanelAndScene::BeginControlPanel() {
 
         ImGuiID central_id = m_dockspace_id;
         ImGuiID left_id = ImGui::DockBuilderSplitNode(
-            central_id, ImGuiDir_Left, 0.25f, nullptr, &central_id);
+            central_id, ImGuiDir_Left, 0.3f, nullptr, &central_id);
 
         ImGui::DockBuilderDockWindow("Control Panel", left_id);
         ImGui::DockBuilderDockWindow("Simulation", central_id);
@@ -183,3 +184,26 @@ void ControlPanelAndScene::EndScene() {
     ImGui::PopStyleVar(2);
 }
 
+void IGSeparator(const char* title) {
+    ImGui::SeparatorText(title);
+}
+
+void IGInput(const char* label, float& v, float min, float max, float speed) {
+    ImGui::DragFloat(label, &v, speed, min, max);
+}
+
+void IGInput(const char* label, vec3& v, float speed) {
+    ImGui::DragFloat3(label, &v.x, speed);
+}
+
+void IGInput(const char* label, color3& v) {
+    ImGui::ColorEdit3(label, &v.x);
+}
+
+void IGInput(const char* label, color4& v) {
+    ImGui::ColorEdit4(label, &v.x);
+}
+
+void IGInput(const char* label, bool& v) {
+    ImGui::Checkbox(label, &v);
+}

@@ -70,5 +70,8 @@ using ivec4 = glm::ivec4;
 using mat3  = glm::mat3;
 using mat4  = glm::mat4;
 
+struct color3 : vec3 { using vec3::vec3; };
+struct color4 : vec4 { using vec4::vec4; };
+
 template<typename... Ts>
 struct overloaded : Ts... { using Ts::operator()...; };
