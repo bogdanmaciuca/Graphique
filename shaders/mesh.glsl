@@ -4,7 +4,8 @@
 
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_normal;
-layout(location = 2) in vec2 a_uv;
+layout(location = 2) in vec3 a_tangent;
+layout(location = 3) in vec2 a_uv;
 
 layout(set = 1, binding = 0) uniform MVP {
     mat4 mvp;
@@ -24,13 +25,50 @@ void main() {
 layout(location = 0) in vec3 v_normal;
 layout(location = 1) in vec2 v_uv;
 
-layout(set = 2, binding = 0) uniform sampler2D albedo;
+layout(set = 2, binding = 0) uniform sampler2D albedo_sampler;
+layout(set = 2, binding = 1) uniform sampler2D normals_sampler;
+layout(set = 2, binding = 2) uniform sampler2D metallic_roughness_sampler;
+
+layout(set = 3, binding = 0) uniform TexturesMask {
+    uint textures_mask;
+    uint single_texture;
+};
+
+layout(set = 3, binding = 1) uniform Material {
+    vec4 base_color_factor;
+    float metallic_factor;
+    float roughness_factor;
+    vec4 emissive;
+};
 
 layout(location = 0) out vec4 frag_color;
 
 void main() {
-    frag_color = texture(albedo, v_uv);
+    vec4 albedo;
+    vec3 normal;
+    float metalness;
+    float roughness;
+    vec3 emissive_color = emissive.rgb;
+
+    if ((textures_mask & (1 << 0)) != 0) { albedo = texture(albedo_sampler, v_uv) * base_color_factor; }
+    else { albedo = vec4(1.0, 0.0, 1.0, 1.0); }
+    if ((textures_mask & (1 << 1)) != 0) { normal = texture(normals_sampler, v_uv).rgb; }
+    else { normal = vec3(0.0); }
+    if ((textures_mask & (1 << 2)) != 0) {
+        vec4 mr = texture(metallic_roughness_sampler, v_uv);
+        roughness = mr.g * roughness_factor;
+        metalness = mr.b * metallic_factor;
+    }
+    else { metalness = 0.0; roughness = 0.0; }
+
+    switch (single_texture) {
+        case 0: frag_color = albedo; break;
+        case 1: frag_color = vec4(normal, 1.0); break;
+        case 2: frag_color = vec4(vec3(metalness), 1.0); break;
+        case 3: frag_color = vec4(vec3(roughness), 1.0); break;
+        case 4: frag_color = vec4(emissive_color, 1.0); break;
+        default: frag_color = vec4(1, 0, 1, 1.0); break;
+    }
 }
 
 #endif
-

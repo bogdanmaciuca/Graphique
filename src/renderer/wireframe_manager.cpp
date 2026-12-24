@@ -10,13 +10,13 @@ std::optional<WireframeManager> WireframeManager::Create(AssetManager& asset_man
     return manager;
 }
 
-std::optional<std::tuple<GPUBuffer&, u32>> WireframeManager::Get(GPUBuffer& tri_buffer, u32 tri_indices_num) {
+std::optional<std::tuple<GPUBuffer&, u32>> WireframeManager::Get(const GPUBuffer& tri_buffer, u32 tri_indices_num) {
     if (m_buffers.contains(tri_buffer.get())) {
         auto& result = m_buffers[tri_buffer.get()];
         return std::tuple<GPUBuffer&, u32>{ result.buffer, result.indices_num };
     }
     else {
-        u32 line_indices_num = tri_indices_num * 3;
+        u32 line_indices_num = tri_indices_num * 2;
 
         auto line_buffer_opt = CreateGPUBuffer({
             .usage = SDL_GPU_BUFFERUSAGE_INDEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
@@ -28,7 +28,7 @@ std::optional<std::tuple<GPUBuffer&, u32>> WireframeManager::Get(GPUBuffer& tri_
 
         GPUBuffer line_buffer = std::move(*line_buffer_opt);
         SDL_GPUCommandBuffer* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
-        m_compute->PushUniform(command_buffer, "TriIndicesNum", tri_indices_num);
+        m_compute->PushUniform(command_buffer, "TrianglesNum", tri_indices_num / 3);
         m_compute->SetBindings({}, std::array{
             GPUStorageBufferRWBinding{ .buffer = tri_buffer, .readonly = true },
             GPUStorageBufferRWBinding{ .buffer = line_buffer }

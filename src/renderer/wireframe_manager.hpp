@@ -5,7 +5,7 @@
 // Generates and caches index buffers for drawing with the line primitive
 struct WireframeManager {
     static std::optional<WireframeManager> Create(AssetManager& asset_manager);
-    std::optional<std::tuple<GPUBuffer&, u32>> Get(GPUBuffer& tri_buffer, u32 tri_indiecs_num);
+    std::optional<std::tuple<GPUBuffer&, u32>> Get(const GPUBuffer& tri_buffer, u32 tri_indiecs_num);
 private:
     struct IndexBuffer {
         GPUBuffer buffer;

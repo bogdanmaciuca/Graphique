@@ -129,6 +129,14 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
     }).value();
 
+    // Fallback 1x1 textures
+    m_fallback_rgba_unorm = CreateGPUTexture({
+        .type   = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage  = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .width  = 1,
+        .height = 1
+    }).value();
 }
 
 void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_camera) {
@@ -140,11 +148,46 @@ void Renderer::ModifyFOV(float delta) {
 }
 
 void Renderer::GenerateImGui() {
+    struct NumberOption {
+        int value;
+        const char* label;
+    };
+
+    static const NumberOption options[] = {
+        { -1, "None"      },
+        { 0,  "Albedo"    },
+        { 1,  "Normals"   },
+        { 2,  "Metalness" },
+        { 3,  "Roughness" },
+        { 4,  "Emission"  },
+    };
+
     IG_SUBSECTION("Renderer", {
         IGSeparator("FOV");
         IGInput("FOV",        m_fov, 30.0f, 120.0f);
         IGInput("Far plane",  m_far, 10.0f, 500.0f);
         IGInput("Near plane", m_near, 1e-5f, 1e-1f);
+
+        const char* preview_label = "Select...";
+        for (const auto& opt : options) {
+            if (opt.value == m_single_texture) {
+                preview_label = opt.label;
+                break;
+            }
+        }
+
+        if (ImGui::BeginCombo("Number", preview_label)) {
+            for (const auto& opt : options) {
+                const bool is_selected = (m_single_texture == opt.value);
+                if (ImGui::Selectable(opt.label, is_selected)) {
+                    m_single_texture = opt.value;
+                }
+                if (is_selected) {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
 
         IG_SUBSECTION("Debug", {
             IGSeparator("Grid lines");
@@ -199,9 +242,32 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         if (command.index_buffer) {
             BindIndexBuffer(render_pass, *command.index_buffer);
         }
-        if (command.texture) {
-            BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = *command.texture, .sampler = m_mesh_sampler });
+
+        struct TexturesMask { u32 mask; u32 single_texture; }
+        textures_mask = { .mask = command.GetTexturesMask(), .single_texture = m_single_texture };
+        m_mesh_pipeline->PushFSUniform(command_buffer, "TexturesMask", textures_mask);
+
+        struct Material {
+            color4 base_color_factor;
+            f32    metallic_factor;
+            f32    roughness_factor;
+            f32    padding[2];
+            color4 emissive;
         }
+        material = {
+            .base_color_factor = command.base_color_factor,
+            .metallic_factor   = command.metallic_factor,
+            .roughness_factor  = command.roughness_factor,
+            .emissive          = command.emissive,
+        };
+        m_mesh_pipeline->PushFSUniform(command_buffer, "Material", material);
+
+        BindGPUFragmentSamplers(
+            render_pass,
+            GPUSamplerBinding{ .texture = command.albedo            ? *command.albedo.value()            : m_fallback_rgba_unorm, .sampler = m_mesh_sampler },
+            GPUSamplerBinding{ .texture = command.normals           ? *command.normals.value()           : m_fallback_rgba_unorm, .sampler = m_mesh_sampler },
+            GPUSamplerBinding{ .texture = command.metallic_roughness ? *command.metallic_roughness.value() : m_fallback_rgba_unorm, .sampler = m_mesh_sampler }
+        );
 
         if (!command.index_buffer) {
             SDL_DrawGPUPrimitives(render_pass, command.vertices_num, 1, 0, 0);
@@ -248,7 +314,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     m_render_list.View({ RCF_SPRITE }, [&](const RenderCommand& command) {
         m_sprite_pipeline->PushVSUniform(command_buffer, "MVP", projection * view * command.transform);
         m_sprite_pipeline->PushVSUniform(command_buffer, "Size", command.size);
-        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{.texture = *command.texture, .sampler = m_sprite_sampler });
+        BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = *command.albedo.value(), .sampler = m_sprite_sampler });
         SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
     });
 

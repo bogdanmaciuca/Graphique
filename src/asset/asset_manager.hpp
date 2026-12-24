@@ -30,7 +30,7 @@ private:
 
 // TODO: batch LoadModel and LoadSprite calls into a single transfer buffer and copy pass
 struct AssetManager {
-    static constexpr u32 DEFAULT_TRANSFER_BUFFER_SIZE = 4 * 1024 * 1024;
+    static constexpr u32 DEFAULT_TRANSFER_BUFFER_SIZE = 128 * 1024 * 1024;
 
     AssetManager();
 

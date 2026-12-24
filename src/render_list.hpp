@@ -17,15 +17,29 @@ struct RenderCommand {
     mat4               transform    = mat4(1.0f);
 
     // Meshes
-    GPUBuffer*         vertex_buffer;
-    GPUBuffer*         index_buffer;
-    GPUTexture*        texture;
-    u32                vertices_num = 0;
-    u32                indices_num  = 0;
-    RenderCommandFlags flags;
+    const GPUBuffer*                 vertex_buffer;
+    const GPUBuffer*                 index_buffer;
+    std::optional<const GPUTexture*> albedo;
+    std::optional<const GPUTexture*> normals;
+    std::optional<const GPUTexture*> metallic_roughness;
+    color4                           base_color_factor = color4(1.0f);
+    f32                              metallic_factor   = 1.0f;
+    f32                              roughness_factor  = 1.0f;
+    color4                           emissive          = color4(1.0f);
+    u32                              vertices_num = 0;
+    u32                              indices_num  = 0;
+    RenderCommandFlags               flags;
 
     // Sprites
     vec2 size; // In pixels
+
+    u32 GetTexturesMask() const {
+        return 0 |
+        albedo.has_value()            * (1 << 0) |
+        normals.has_value()           * (1 << 1) |
+        metallic_roughness.has_value() * (1 << 2);
+
+    }
 };
 
 struct RenderList {

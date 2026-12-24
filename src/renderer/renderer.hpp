@@ -60,6 +60,7 @@ private:
     // Mesh rendering
     AssetRef<GPUGraphicsPipelineEx>  m_mesh_pipeline;
     GPUSampler                       m_mesh_sampler;
+    u32                              m_single_texture = -1;
 
     // Normals rendering
     struct Normals {
@@ -115,5 +116,8 @@ private:
     // Sprites
     AssetRef<GPUGraphicsPipelineEx> m_sprite_pipeline;
     GPUSampler                      m_sprite_sampler;
+
+    // 1x1 fallback texture
+    GPUTexture m_fallback_rgba_unorm;
 };
 

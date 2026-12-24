@@ -1,3 +1,3 @@
 mkdir -p build
-cmake --build build -j $(nproc) && build/Voxelino
+cmake --build build -j $(nproc) && build/Graphique
 
