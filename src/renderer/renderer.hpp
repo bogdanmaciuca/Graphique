@@ -76,7 +76,7 @@ private:
         // With `enable = true`, render commands which have the `RCF_NORMALS`
         // flag will render their normals. With `enable = false`, no commands
         // will render normals
-        bool       enable = VX_DEBUG;
+        bool       enable = GPH_DEBUG;
         VSSettings settings;
         color4     color = color4(0.2, 0.95, 0.2, 0.5);
 
@@ -96,7 +96,7 @@ private:
         };
 
         // See `m_normals.enable`
-        bool enable = VX_DEBUG;
+        bool enable = GPH_DEBUG;
         VSSettings settings;
         color4 color = color4(0.2, 0.2, 0.95, 0.7);
 
@@ -105,7 +105,7 @@ private:
 
     // Wireframe rendering
     struct Wireframe {
-        bool   enable = VX_DEBUG;
+        bool   enable = GPH_DEBUG;
         color4 color  = color4(0.0, 0.0, 0.0, 1.0);
 
         WireframeManager                manager;

@@ -172,8 +172,8 @@ struct GPUComputePipelineEx : GPUResourceEx<GPUComputePipeline> {
 private:
     std::flat_map<std::string, u32> uniform_bindings;
 
-    std::inplace_vector<GPUStorageTextureRWBinding, 8> m_texture_bindings;
-    std::inplace_vector<GPUStorageBufferRWBinding, 8>  m_buffer_bindings;
+    std::vector<GPUStorageTextureRWBinding> m_texture_bindings;
+    std::vector<GPUStorageBufferRWBinding>  m_buffer_bindings;
 
     ShaderDefineVector m_defines;
 

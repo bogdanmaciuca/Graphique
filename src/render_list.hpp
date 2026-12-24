@@ -8,20 +8,21 @@ enum RenderCommandFlag {
     RCF_NORMALS,
     RCF_WIREFRAME, // TODO: Wireframe manager
     RCF_SPRITE,
-};
-using RenderCommandFlags = BitSet<RenderCommandFlag>;
 
-// TODO: switch to raw pointers instead of std::optional<T&>
+    RCF_COUNT
+};
+using RenderCommandFlags = BitSet<RenderCommandFlag, RCF_COUNT>;
+
 struct RenderCommand {
-    mat4                       transform    = mat4(1.0f);
+    mat4               transform    = mat4(1.0f);
 
     // Meshes
-    std::optional<GPUBuffer&>  vertex_buffer;
-    std::optional<GPUBuffer&>  index_buffer;
-    std::optional<GPUTexture&> texture;
-    u32                        vertices_num = 0;
-    u32                        indices_num  = 0;
-    RenderCommandFlags         flags;
+    GPUBuffer*         vertex_buffer;
+    GPUBuffer*         index_buffer;
+    GPUTexture*        texture;
+    u32                vertices_num = 0;
+    u32                indices_num  = 0;
+    RenderCommandFlags flags;
 
     // Sprites
     vec2 size; // In pixels

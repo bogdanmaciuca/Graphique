@@ -21,7 +21,7 @@ GPUContext::GPUContext(const std::string& title, int width, int height) {
     //     .device_extension_names = device_extensions.data(),
     // };
     SDL_PropertiesID device_properties = SDL_CreateProperties();
-    SDL_SetBooleanProperty(device_properties, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, VX_DEBUG);
+    SDL_SetBooleanProperty(device_properties, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, GPH_DEBUG);
     SDL_SetBooleanProperty(device_properties, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     // SDL_SetPointerProperty(device_properties, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vulkan_options);
     g_device = SDL_CreateGPUDeviceWithProperties(device_properties);

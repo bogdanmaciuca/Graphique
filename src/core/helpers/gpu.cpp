@@ -275,7 +275,7 @@ SDL_GPUColorTargetBlendState GenerateBlendState(BlendStateConfig config) {
 }
 
 void BindVertexBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<GPUBufferBinding> bindings) {
-    std::inplace_vector<SDL_GPUBufferBinding, 8> sdl_bindings;
+    std::vector<SDL_GPUBufferBinding> sdl_bindings;
     for (auto binding : bindings)  {
         sdl_bindings.push_back({
             .buffer = binding.buffer.get(),
@@ -299,7 +299,7 @@ void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, const GPUBuffer& 
 }
 
 void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSamplerBinding> bindings) {
-    std::inplace_vector<SDL_GPUTextureSamplerBinding, 8> sdl_bindings;
+    std::vector<SDL_GPUTextureSamplerBinding> sdl_bindings;
     for (auto binding : bindings) {
         sdl_bindings.push_back({
             .texture = binding.texture.get(),
@@ -314,7 +314,7 @@ void BindGPUFragmentStorageTextures(
     std::span<const std::reference_wrapper<const GPUTexture>> textures,
     u32 first_slot
 ) {
-    std::inplace_vector<SDL_GPUTexture*, 8> sdl_textures;
+    std::vector<SDL_GPUTexture*> sdl_textures;
     for (const auto& ref : textures) {
         sdl_textures.push_back(ref.get().get());
     }
@@ -413,7 +413,7 @@ void GPUComputePipelineEx::DispatchAsPass(
         return;
     }
 
-    std::inplace_vector<SDL_GPUStorageTextureReadWriteBinding, 8> sdl_texture_bindings;
+    std::vector<SDL_GPUStorageTextureReadWriteBinding> sdl_texture_bindings;
     sdl_texture_bindings.reserve(m_texture_bindings.size());
     for (const auto& binding : m_texture_bindings) {
         sdl_texture_bindings.push_back(SDL_GPUStorageTextureReadWriteBinding{
@@ -424,8 +424,8 @@ void GPUComputePipelineEx::DispatchAsPass(
         });
     }
 
-    std::inplace_vector<SDL_GPUStorageBufferReadWriteBinding, 8> sdl_buffer_bindings;
-    std::inplace_vector<SDL_GPUBuffer*, 8> sdl_readonly_buffers;
+    std::vector<SDL_GPUStorageBufferReadWriteBinding> sdl_buffer_bindings;
+    std::vector<SDL_GPUBuffer*> sdl_readonly_buffers;
     sdl_buffer_bindings.reserve(m_buffer_bindings.size());
     sdl_readonly_buffers.reserve(m_buffer_bindings.size());
     for (const auto& binding : m_buffer_bindings) {

@@ -69,7 +69,7 @@ std::optional<Model> Model::Create(const std::string& path, GPUTransferBufferEx&
 
     // Index buffer
     auto index_buffer_opt = CreateGPUBuffer({
-        .usage = SDL_GPU_BUFFERUSAGE_INDEX | (VX_DEBUG ? SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ : 0),
+        .usage = SDL_GPU_BUFFERUSAGE_INDEX | (GPH_DEBUG ? SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ : 0),
         .size  = static_cast<u32>(indices.size() * sizeof(u32))
     });
     if (!index_buffer_opt) {
@@ -166,9 +166,9 @@ std::optional<Model> Model::Create(u32 vertex_buffer_size, u32 index_buffer_size
 RenderCommand Model::MakeRenderCommand(const mat4& transform, RenderCommandFlags flags) {
     return RenderCommand{
         .transform     = transform,
-        .vertex_buffer = vertex_buffer,
-        .index_buffer  = index_buffer,
-        .texture       = texture,
+        .vertex_buffer = &vertex_buffer,
+        .index_buffer  = &index_buffer,
+        .texture       = &texture,
         .vertices_num  = vertices_num,
         .indices_num   = indices_num,
         .flags         = flags,

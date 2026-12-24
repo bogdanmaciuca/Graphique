@@ -83,7 +83,7 @@ int main() {
             ));
             render_list.Append(RenderCommand{
                 .transform = glm::translate(mat4(1.0f), vec3(3.0f, 3.0f, 3.0f)),
-                .texture   = sun->texture,
+                .texture   = &sun->texture,
                 .flags     = { RCF_SPRITE },
                 .size      = vec2(50.0f),
             });
