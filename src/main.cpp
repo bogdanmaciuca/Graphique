@@ -76,7 +76,7 @@ int main() {
             control_panel_and_scene.BeginScene();
 
             RenderList render_list;
-            render_list.Append(model->MakeRenderList(mat4(1.0f), { RCF_MESH, RCF_WIREFRAME, RCF_NORMALS }));
+            render_list.Append(model->MakeRenderList(mat4(1.0f), { RCF_MESH }));
             render_list.Append(RenderCommand{
                 .transform = glm::translate(mat4(1.0f), vec3(3.0f, 3.0f, 3.0f)),
                 .albedo    = &sun->texture,

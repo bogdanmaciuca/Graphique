@@ -35,10 +35,10 @@ layout(set = 3, binding = 0) uniform TexturesMask {
 };
 
 layout(set = 3, binding = 1) uniform Material {
-    vec4 base_color_factor;
+    vec4  base_color_factor;
     float metallic_factor;
     float roughness_factor;
-    vec4 emissive;
+    vec4  emissive;
 };
 
 layout(location = 0) out vec4 frag_color;
@@ -51,7 +51,7 @@ void main() {
     vec3 emissive_color = emissive.rgb;
 
     if ((textures_mask & (1 << 0)) != 0) { albedo = texture(albedo_sampler, v_uv) * base_color_factor; }
-    else { albedo = vec4(1.0, 0.0, 1.0, 1.0); }
+    else { albedo = base_color_factor; }
     if ((textures_mask & (1 << 1)) != 0) { normal = texture(normals_sampler, v_uv).rgb; }
     else { normal = vec3(0.0); }
     if ((textures_mask & (1 << 2)) != 0) {
@@ -62,13 +62,15 @@ void main() {
     else { metalness = 0.0; roughness = 0.0; }
 
     switch (single_texture) {
-        case 0: frag_color = albedo; break;
-        case 1: frag_color = vec4(normal, 1.0); break;
-        case 2: frag_color = vec4(vec3(metalness), 1.0); break;
-        case 3: frag_color = vec4(vec3(roughness), 1.0); break;
-        case 4: frag_color = vec4(emissive_color, 1.0); break;
-        default: frag_color = vec4(1, 0, 1, 1.0); break;
+        case 0: frag_color = albedo;                     return;
+        case 1: frag_color = vec4(normal, 1.0);          return;
+        case 2: frag_color = vec4(vec3(metalness), 1.0); return;
+        case 3: frag_color = vec4(vec3(roughness), 1.0); return;
+        case 4: frag_color = vec4(emissive_color, 1.0);  return;
     }
+
+    // Logic here
+    frag_color = vec4(1.0 - albedo.xyz, 1.0);
 }
 
 #endif
