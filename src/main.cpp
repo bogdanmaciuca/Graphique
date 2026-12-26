@@ -22,7 +22,6 @@ int main() {
     AssetManager asset_manager;
     auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
     AssetRef<Model> model = asset_manager.LoadModel("assets/models/outpost.glb", command_buffer).value();
-    AssetRef<Sprite> sun = asset_manager.LoadSprite("assets/sprites/sun.png", command_buffer).value();
     SubmitGPUCommandBufferAndWait(command_buffer);
 
     Renderer renderer(asset_manager,scene_texture.GetFormat());
@@ -77,12 +76,6 @@ int main() {
 
             RenderList render_list;
             render_list.Append(model->MakeRenderList(mat4(1.0f), { RCF_MESH }));
-            render_list.Append(RenderCommand{
-                .transform = glm::translate(mat4(1.0f), vec3(3.0f, 3.0f, 3.0f)),
-                .albedo    = &sun->texture,
-                .flags     = { RCF_SPRITE },
-                .size      = vec2(50.0f),
-            });
             renderer.PushRenderList(render_list);
 
             renderer.RenderFrame(

@@ -29,6 +29,22 @@ layout(set = 2, binding = 0) uniform sampler2D albedo_sampler;
 layout(set = 2, binding = 1) uniform sampler2D normals_sampler;
 layout(set = 2, binding = 2) uniform sampler2D metallic_roughness_sampler;
 
+struct DirLight {
+    vec3 dir;
+    vec3 color;
+};
+struct PointLight {
+    vec3  pos;
+    vec3  color;
+    float radius;
+    float falloff;
+};
+
+layout(set = 2, binding = 3, std430) readonly buffer Lights {
+    DirLight   dir_light;
+    PointLight point_lights[4];
+};
+
 layout(set = 3, binding = 0) uniform TexturesMask {
     uint textures_mask;
     uint single_texture;
@@ -70,7 +86,9 @@ void main() {
     }
 
     // Logic here
-    frag_color = vec4(1.0 - albedo.xyz, 1.0);
+    vec3 diffuse = albedo.xyz * dir_light.color * max(dot(normalize(v_normal), normalize(-dir_light.dir)), 0.0);
+    frag_color = vec4(diffuse, albedo.w);
+
 }
 
 #endif

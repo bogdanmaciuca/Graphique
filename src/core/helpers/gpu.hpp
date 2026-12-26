@@ -84,6 +84,9 @@ void BindVertexBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<GPU
 void BindIndexBuffer(SDL_GPURenderPass* render_pass, const GPUBuffer& index_buffer, u32 offset = 0, SDL_GPUIndexElementSize element_size = SDL_GPU_INDEXELEMENTSIZE_32BIT);
 void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, const GPUBuffer& vertex_buffer, const GPUBuffer& index_buffer);
 
+void BindGPUVertexStorageBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<const GPUBuffer*> buffers, u32 first = 0);
+void BindGPUFragmentStorageBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<const GPUBuffer*> buffers, u32 first = 0);
+
 struct GPUSamplerBinding {
     const GPUTexture& texture;
     const GPUSampler& sampler;

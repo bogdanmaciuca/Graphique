@@ -4,6 +4,11 @@
 Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_target_format) :
     m_render_target_format(render_target_format)
 {
+    m_transfer_buffer = GPUTransferBufferEx::Create({
+        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+        .size  = 1024
+    }).value();
+
     // Depth texture
     m_depth_texture = GPUTextureEx::Create({
         .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
@@ -137,6 +142,20 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         .width  = 1,
         .height = 1
     }).value();
+
+    // Lights SSBO
+    m_lights_ssbo = CreateGPUBuffer({
+        .usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ,
+        .size  = sizeof(Lights)
+    }).value();
+    m_lights.dir = {
+        .dir   = vec3(-3, -3, -3),
+        .color = vec3(1,  1,  1),
+    };
+
+    auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
+    m_sun_sprite = asset_manager.LoadSprite("assets/sprites/sun.png", command_buffer).value();
+    SubmitGPUCommandBufferAndWait(command_buffer);
 }
 
 void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_camera) {
@@ -225,10 +244,21 @@ void Renderer::PushRenderList(const RenderList& list) {
 }
 
 void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height) {
+    m_transfer_buffer.Map();
+    m_transfer_buffer.StageBuffer(m_lights_ssbo, &m_lights, sizeof(m_lights));
+    m_transfer_buffer.UnmapAndCopy(command_buffer);
+
     m_depth_texture.Resize(width, height);
 
     mat4 projection = glm::perspectiveRH_ZO(glm::radians(m_fov), (float)width / height, m_near, m_far);
     mat4 view = m_camera.GetViewMatrix();
+
+    m_render_list.Append(RenderCommand{
+        .transform = glm::translate(mat4(1.0f), vec3(0.0f, 1.0f, 0.0f)),
+        .albedo    = &m_sun_sprite->texture,
+        .flags     = { RCF_SPRITE },
+        .size      = vec2(50.0f),
+    });
 
     auto render_pass = BeginGPURenderPass(command_buffer, texture, true, m_depth_texture.Get());
 
@@ -264,10 +294,12 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
         BindGPUFragmentSamplers(
             render_pass,
-            GPUSamplerBinding{ .texture = command.albedo            ? *command.albedo.value()            : m_fallback_rgba_unorm, .sampler = m_mesh_sampler },
-            GPUSamplerBinding{ .texture = command.normals           ? *command.normals.value()           : m_fallback_rgba_unorm, .sampler = m_mesh_sampler },
+            GPUSamplerBinding{ .texture = command.albedo             ? *command.albedo.value()             : m_fallback_rgba_unorm, .sampler = m_mesh_sampler },
+            GPUSamplerBinding{ .texture = command.normals            ? *command.normals.value()            : m_fallback_rgba_unorm, .sampler = m_mesh_sampler },
             GPUSamplerBinding{ .texture = command.metallic_roughness ? *command.metallic_roughness.value() : m_fallback_rgba_unorm, .sampler = m_mesh_sampler }
         );
+
+        BindGPUFragmentStorageBuffers(render_pass, { &m_lights_ssbo });
 
         if (!command.index_buffer) {
             SDL_DrawGPUPrimitives(render_pass, command.vertices_num, 1, 0, 0);

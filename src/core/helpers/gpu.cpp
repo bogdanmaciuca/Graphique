@@ -298,6 +298,18 @@ void BindVertexAndIndexBuffers(SDL_GPURenderPass* render_pass, const GPUBuffer& 
     BindIndexBuffer(render_pass, index_buffer);
 }
 
+void BindGPUVertexStorageBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<const GPUBuffer*> buffers, u32 first) {
+    std::array<SDL_GPUBuffer*, 8> sdl_buffers;
+    std::transform(buffers.begin(), buffers.end(), sdl_buffers.begin(), [](const GPUBuffer* b) { return b->get(); });
+    SDL_BindGPUVertexStorageBuffers(render_pass, first, sdl_buffers.data(), buffers.size());
+}
+
+void BindGPUFragmentStorageBuffers(SDL_GPURenderPass* render_pass, std::initializer_list<const GPUBuffer*> buffers, u32 first) {
+    std::array<SDL_GPUBuffer*, 8> sdl_buffers;
+    std::transform(buffers.begin(), buffers.end(), sdl_buffers.begin(), [](const GPUBuffer* b) { return b->get(); });
+    SDL_BindGPUFragmentStorageBuffers(render_pass, first, sdl_buffers.data(), buffers.size());
+}
+
 void BindGPUFragmentSamplers(SDL_GPURenderPass* render_pass, std::span<GPUSamplerBinding> bindings) {
     std::vector<SDL_GPUTextureSamplerBinding> sdl_bindings;
     for (auto binding : bindings) {

@@ -21,6 +21,9 @@ struct Renderer {
 private:
     SDL_GPUTextureFormat m_render_target_format;
 
+    // Transfer buffer
+    GPUTransferBufferEx m_transfer_buffer;
+
     // Camera
     Camera m_camera = Camera(vec3(0.0f, 0.0f, 3.0f));
 
@@ -119,5 +122,29 @@ private:
 
     // 1x1 fallback texture
     GPUTexture m_fallback_rgba_unorm;
+
+    // Lights
+    struct DirLight {
+        vec3  dir;
+        float _pad0;
+        vec3  color;
+        float _pad1;
+    };
+    struct PointLight {
+        vec3  pos;
+        float _pad0;
+        vec3  color;
+        float _pad1;
+        float radius;
+        float falloff;
+        float _pad2[2];
+    };
+    struct Lights {
+        DirLight                  dir;
+        std::array<PointLight, 4> point;
+    };
+    Lights           m_lights;
+    GPUBuffer        m_lights_ssbo;
+    AssetRef<Sprite> m_sun_sprite;
 };
 
