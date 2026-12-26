@@ -36,14 +36,14 @@ std::optional<Mesh> Mesh::Create(const std::string& path, const aiScene* scene, 
     }
 
     mesh.vertex_buffer = CreateGPUBuffer({
-        .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
+        .usage = SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ,
         .size  = (u32)(vertices.size() * sizeof(Vertex))
     }).value();
     SDL_SetGPUBufferName(g_device, mesh.vertex_buffer.get(), (path + "-vertex").c_str());
     transfer_buffer.StageBuffer(mesh.vertex_buffer, vertices);
 
     mesh.index_buffer = CreateGPUBuffer({
-        .usage = SDL_GPU_BUFFERUSAGE_INDEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ,
+        .usage = SDL_GPU_BUFFERUSAGE_INDEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ,
         .size  = (u32)(indices.size() * sizeof(u32))
     }).value();
     SDL_SetGPUBufferName(g_device, mesh.index_buffer.get(), (path + "-index").c_str());

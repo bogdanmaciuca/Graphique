@@ -23,7 +23,7 @@ int main() {
     auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
     AssetRef<Model> model = asset_manager.LoadModel("assets/models/outpost.glb", command_buffer).value();
     AssetRef<Sprite> sun = asset_manager.LoadSprite("assets/sprites/sun.png", command_buffer).value();
-    mat4 sun_transform(1.0f);
+    mat4 sun_transform = glm::translate(mat4(1.0f), vec3(0.0f, 2.0f, 2.0f));
     SubmitGPUCommandBufferAndWait(command_buffer);
 
     Renderer renderer(asset_manager,scene_texture.GetFormat());

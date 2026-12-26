@@ -152,6 +152,28 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         .dir   = vec3(-3, -3, -3),
         .color = vec3(1,  1,  1),
     };
+
+    // VXGI
+    m_voxel_clipmap = GPUTextureEx::Create({
+        .type                 = SDL_GPU_TEXTURETYPE_3D,
+        .format               = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage                = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ,
+        .width                = static_cast<u32>(m_voxel_clipmap_sz.x),
+        .height               = static_cast<u32>(m_voxel_clipmap_sz.y),
+        .layer_count_or_depth = static_cast<u32>(m_voxel_clipmap_sz.z),
+        .num_levels           = 1,
+    }).value();
+
+    SDL_GPUColorTargetDescription voxel_clipmap_color_target = {
+        .format      = m_voxel_clipmap.GetFormat(),
+    };
+    m_voxelize_pipeline = asset_manager.LoadGraphicsPipeline("shaders/voxelize.glsl", {
+        .target_info = {
+            .color_target_descriptions = &color_target,
+            .num_color_targets         = 1,
+            .depth_stencil_format      = m_depth_texture.GetFormat(),
+        },
+    }).value();
 }
 
 void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_camera) {
@@ -204,6 +226,11 @@ void Renderer::GenerateImGui() {
             ImGui::EndCombo();
         }
 
+        IG_SUBSECTION("VXGI", {
+            IGInput("Clipmap size", m_voxel_clipmap_sz);
+            IGInput("Voxel size (wu)", m_voxel_world_size);
+        });
+
         IG_SUBSECTION("Debug", {
             IGSeparator("Grid lines");
             IGInput("Line color",       m_grid_settings.line_color);
@@ -249,7 +276,32 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     m_proj = glm::perspectiveRH_ZO(glm::radians(m_fov), (float)width / height, m_near, m_far);
     m_view = m_camera.GetViewMatrix();
 
-    auto render_pass = BeginGPURenderPass(command_buffer, texture, true, m_depth_texture.Get());
+    m_voxel_clipmap.EnsureSize(m_voxel_clipmap_sz.x, m_voxel_clipmap_sz.y, m_voxel_clipmap_sz.z);
+
+    // VXGI (TODO: do this every ~2-4 frames)
+    auto* render_pass = BeginGPURenderPass(command_buffer, m_voxelize_dummy_texture.Get());
+
+    struct VoxelizeVSClipmap {
+        vec3  cam_pos;
+        f32   _pad1;
+        ivec3 clipmap_size;
+        float voxel_world_size;
+    };
+    m_voxelize_pipeline->PushVSUniform(command_buffer, "Clipmap", VoxelizeVSClipmap{
+        .cam_pos          = m_camera.GetPosition(), // TODO: Snap to voxel grid
+        .clipmap_size     = m_voxel_clipmap_sz,
+        .voxel_world_size = m_voxel_world_size
+    });
+
+    SDL_BindGPUGraphicsPipeline(render_pass, m_voxelize_pipeline->Get());
+    m_render_list.View({ RCF_VXGI }, [&](const RenderCommand& command) {
+        m_voxelize_pipeline->PushVSUniform(command_buffer, "Transform", command.transform);
+        BindGPUVertexStorageBuffers(render_pass, { command.vertex_buffer, command.index_buffer });
+        SDL_DrawGPUPrimitives(render_pass, command.indices_num, 1, 0, 0);
+    });
+
+    // Opaque geometry
+    render_pass = BeginGPURenderPass(command_buffer, texture, true, m_depth_texture.Get());
 
     // Meshes
     SDL_BindGPUGraphicsPipeline(render_pass, m_mesh_pipeline->Get());

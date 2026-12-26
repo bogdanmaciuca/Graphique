@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "SDL3/SDL.h"
+#include "vulkan/vulkan.h"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"

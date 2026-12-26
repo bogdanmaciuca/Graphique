@@ -88,7 +88,6 @@ void main() {
     // Logic here
     vec3 diffuse = albedo.xyz * dir_light.color * max(dot(normalize(v_normal), normalize(-dir_light.dir)), 0.0);
     frag_color = vec4(diffuse, albedo.w);
-
 }
 
 #endif
