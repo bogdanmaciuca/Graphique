@@ -22,6 +22,8 @@ int main() {
     AssetManager asset_manager;
     auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
     AssetRef<Model> model = asset_manager.LoadModel("assets/models/outpost.glb", command_buffer).value();
+    AssetRef<Sprite> sun = asset_manager.LoadSprite("assets/sprites/sun.png", command_buffer).value();
+    mat4 sun_transform(1.0f);
     SubmitGPUCommandBufferAndWait(command_buffer);
 
     Renderer renderer(asset_manager,scene_texture.GetFormat());
@@ -74,8 +76,24 @@ int main() {
 
             control_panel_and_scene.BeginScene();
 
+            ImGuizmo::Manipulate(
+                glm::value_ptr(renderer.GetView()),
+                glm::value_ptr(renderer.GetProj()),
+                ImGuizmo::TRANSLATE,
+                ImGuizmo::WORLD,
+                glm::value_ptr(sun_transform)
+            );
+            vec3 sun_pos = vec3(sun_transform[3][0], sun_transform[3][1], sun_transform[3][2]);
+            renderer.SetDirLightDir(0.0f - sun_pos);
+
             RenderList render_list;
             render_list.Append(model->MakeRenderList(mat4(1.0f), { RCF_MESH }));
+            render_list.Append(RenderCommand{
+                .transform = sun_transform,
+                .albedo    = &sun->texture,
+                .flags     = { RCF_SPRITE },
+                .size      = vec2(50.0f),
+            });
             renderer.PushRenderList(render_list);
 
             renderer.RenderFrame(

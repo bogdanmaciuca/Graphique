@@ -18,6 +18,10 @@ struct Renderer {
     // Appends to the current frame render list. On RenderFrame, the render list is flushed
     void PushRenderList(const RenderList& list);
     void RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* texture, u32 width, u32 height);
+
+    mat4 GetView() const { return m_view; }
+    mat4 GetProj() const { return m_proj; }
+    void SetDirLightDir(vec3 dir) { m_lights.dir.dir = dir; }
 private:
     SDL_GPUTextureFormat m_render_target_format;
 
@@ -26,6 +30,8 @@ private:
 
     // Camera
     Camera m_camera = Camera(vec3(0.0f, 0.0f, 3.0f));
+    mat4   m_view;
+    mat4   m_proj;
 
     // Perspective
     float m_fov  = 77.0f; // Degrees
@@ -145,6 +151,5 @@ private:
     };
     Lights           m_lights;
     GPUBuffer        m_lights_ssbo;
-    AssetRef<Sprite> m_sun_sprite;
 };
 

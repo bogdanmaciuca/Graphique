@@ -152,10 +152,6 @@ Renderer::Renderer(AssetManager& asset_manager, SDL_GPUTextureFormat render_targ
         .dir   = vec3(-3, -3, -3),
         .color = vec3(1,  1,  1),
     };
-
-    auto* command_buffer = SDL_AcquireGPUCommandBuffer(g_device);
-    m_sun_sprite = asset_manager.LoadSprite("assets/sprites/sun.png", command_buffer).value();
-    SubmitGPUCommandBufferAndWait(command_buffer);
 }
 
 void Renderer::ProcessCameraInput(std::function<void(Camera& camera)> process_camera) {
@@ -250,22 +246,15 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
     m_depth_texture.Resize(width, height);
 
-    mat4 projection = glm::perspectiveRH_ZO(glm::radians(m_fov), (float)width / height, m_near, m_far);
-    mat4 view = m_camera.GetViewMatrix();
-
-    m_render_list.Append(RenderCommand{
-        .transform = glm::translate(mat4(1.0f), vec3(0.0f, 1.0f, 0.0f)),
-        .albedo    = &m_sun_sprite->texture,
-        .flags     = { RCF_SPRITE },
-        .size      = vec2(50.0f),
-    });
+    m_proj = glm::perspectiveRH_ZO(glm::radians(m_fov), (float)width / height, m_near, m_far);
+    m_view = m_camera.GetViewMatrix();
 
     auto render_pass = BeginGPURenderPass(command_buffer, texture, true, m_depth_texture.Get());
 
     // Meshes
     SDL_BindGPUGraphicsPipeline(render_pass, m_mesh_pipeline->Get());
     m_render_list.View({ RCF_MESH }, [&](const RenderCommand& command) {
-        mat4 mvp = projection * view * command.transform;
+        mat4 mvp = m_proj * m_view * command.transform;
         m_mesh_pipeline->PushVSUniform(command_buffer, "MVP", mvp);
 
         BindVertexBuffers(render_pass, { { *command.vertex_buffer } });
@@ -313,7 +302,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     if (m_normals.enable) {
         SDL_BindGPUGraphicsPipeline(render_pass, m_normals.pipeline->Get());
         m_normals.pipeline->PushVSUniform(command_buffer, "Camera", Normals::VSCamera{
-            .view_proj  = projection * view,
+            .view_proj  = m_proj * m_view,
             .cam_pos    = m_camera.GetPosition(),
         });
         m_normals.settings.resolution = vec2(width, height);
@@ -332,7 +321,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
         SDL_BindGPUGraphicsPipeline(render_pass, m_wireframe.pipeline->Get());
         m_wireframe.pipeline->PushFSUniform(command_buffer, "Color", m_wireframe.color);
         m_render_list.View({ RCF_WIREFRAME }, [&](const RenderCommand& command) {
-            m_wireframe.pipeline->PushVSUniform(command_buffer, "MVP", projection * view * command.transform);
+            m_wireframe.pipeline->PushVSUniform(command_buffer, "MVP", m_proj * m_view * command.transform);
             auto line_index_buffer_opt = m_wireframe.manager.Get(*command.index_buffer, command.indices_num);
             auto& [wireframe_index_buffer, wireframe_indices_num] = *line_index_buffer_opt;
             BindVertexAndIndexBuffers(render_pass, *command.vertex_buffer, wireframe_index_buffer);
@@ -344,7 +333,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     SDL_BindGPUGraphicsPipeline(render_pass, m_sprite_pipeline->Get());
     m_sprite_pipeline->PushVSUniform(command_buffer, "Resolution", vec2(width, height));
     m_render_list.View({ RCF_SPRITE }, [&](const RenderCommand& command) {
-        m_sprite_pipeline->PushVSUniform(command_buffer, "MVP", projection * view * command.transform);
+        m_sprite_pipeline->PushVSUniform(command_buffer, "MVP", m_proj * m_view * command.transform);
         m_sprite_pipeline->PushVSUniform(command_buffer, "Size", command.size);
         BindGPUFragmentSamplers(render_pass, GPUSamplerBinding{ .texture = *command.albedo.value(), .sampler = m_sprite_sampler });
         SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
@@ -356,7 +345,7 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
     if (m_points.enable) {
         SDL_BindGPUGraphicsPipeline(render_pass, m_points.pipeline->Get());
         m_points.pipeline->PushVSUniform(command_buffer, "Camera", Points::VSCamera{
-            .view_proj  = projection * view,
+            .view_proj  = m_proj * m_view,
             .cam_pos    = m_camera.GetPosition(),
         });
         m_points.settings.resolution = vec2(width, height);
@@ -372,8 +361,8 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
     // Grid (must be last because it uses transparency for antialiasing)
     m_grid_pipeline->PushFSUniform(command_buffer, "Camera", GridFSCamera{
-        .inv_view_proj = glm::inverse(projection * view),
-        .view_proj     = projection * view,
+        .inv_view_proj = glm::inverse(m_proj * m_view),
+        .view_proj     = m_proj * m_view,
         .camera_pos    = m_camera.GetPosition(),
         .resolution    = vec2(width, height)
     });
