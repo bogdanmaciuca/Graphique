@@ -253,6 +253,11 @@ void Renderer::RenderFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture*
 
     // Meshes
     SDL_BindGPUGraphicsPipeline(render_pass, m_mesh_pipeline->Get());
+    m_mesh_pipeline->PushFSUniform(
+        command_buffer,
+        "Camera",
+        vec4(m_camera.GetPosition(), 1.0f)
+    );
     m_render_list.View({ RCF_MESH }, [&](const RenderCommand& command) {
         mat4 mvp = m_proj * m_view * command.transform;
         m_mesh_pipeline->PushVSUniform(command_buffer, "MVP", mvp);
