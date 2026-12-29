@@ -5,6 +5,7 @@
 #include "core/helpers/gpu.hpp"
 #include "core/helpers/imgui.hpp"
 #include "render_list.hpp"
+#include "renderer/voxelizer.hpp"
 #include "wireframe_manager.hpp"
 
 struct Renderer {
@@ -153,10 +154,6 @@ private:
     GPUBuffer        m_lights_ssbo;
 
     // VXGI
-    GPUTextureEx                    m_voxel_clipmap;
-    AssetRef<GPUGraphicsPipelineEx> m_voxelize_pipeline;
-    GPUTextureEx                    m_voxelize_dummy_texture; // Needed for the voxelization render pass. It won't be written to or read from
-    ivec3                           m_voxel_clipmap_sz = vec3(64, 32, 64);
-    float                           m_voxel_world_size       = 0.0f;
+    Voxelizer m_voxelizer;
 };
 
